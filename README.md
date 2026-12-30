@@ -95,6 +95,7 @@ scripts/test_fetch_5e.py   脚本的离线单测
 
 ## 部署说明（不用改）
 
+- **每次发布要把 `index.html` 里 `assets/style.css?v=N` 和 `assets/app.js?v=N` 的版本号加 1**（同时 `_ingest/queue.txt` 的标题写 vN）。GitHub Pages 与手机浏览器会给 `assets/*.js` 缓存（Pages 回 `Cache-Control: max-age=600`，手机浏览器更久），不改 query 的话用户拿到的还是旧 JS，看不到新功能。
 - Pages 的发布源是 **`gh-pages` 分支 / root**（「Deploy from a branch」），`pages.yml` 在每次 push main 后强制把 main 同步过去，大约 1 分钟内生效。
 - 请不要在 `Settings → Pages` 里把 Source 改成「GitHub Actions」——那样推分支不会发布（`GITHUB_TOKEN` 也无权自动开启 Pages 站点）。
 - `fetch.yml` 每天北京时间 06:00 跑一次（也可在 Actions 里手动 Run workflow）；没配 `players.json` 或是没设 `FIVE_E_TOKEN` 时安全跳过，不会报红。
