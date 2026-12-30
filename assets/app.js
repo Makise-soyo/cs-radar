@@ -30,7 +30,12 @@
     ocrParsed: null,
     pendingExt: null, // OCR 识别出的扩展字段，保存档案时并入 ext
     mode: 'season',   // 'season' 单赛季 | 'year' 全年
-    photos: {}      // id -> dataURL（本机照片，不上传）
+    photos: {},     // id -> dataURL（本机照片，不上传）
+    accounts: [],   // 本机账号列表 {id, name, pass(hash), created}
+    me: null,       // 当前登录的账号 id
+    accTab: 'login',// 账号弹窗 tab：login | reg
+    editingId: null, // 正在编辑的档案 id
+    pendingDraft: null // 未登录时点了保存的表单草稿，登录/注册后恢复
   };
 
   // ---------- 小工具 ----------
@@ -65,6 +70,65 @@
     } catch (e) {}
   }
 
+  // ---------- 账号（只存在本机浏览器：昵称 + 口令，各自管理自己的档案） ----------
+  var ACC_KEY = 'csradar.accounts.v1', SESS_KEY = 'csradar.session.v1';
+  function hashPass(s) { var h = 5381; s = String(s || ''); for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); }
+  function loadAccounts() {
+    try { var d = JSON.parse(localStorage.getItem(ACC_KEY) || 'null'); if (d && Array.isArray(d.accounts)) state.accounts = d.accounts.filter(function (a) { return a && a.id && a.name; }); } catch (e) {}
+    try { var ss = localStorage.getItem(SESS_KEY); state.me = (ss && state.accounts.some(function (a) { return a.id === ss; })) ? ss : null; } catch (e) {}
+  }
+  function saveAccounts() { try { localStorage.setItem(ACC_KEY, JSON.stringify({ accounts: state.accounts })); } catch (e) {} }
+  function saveSession() { try { if (state.me) localStorage.setItem(SESS_KEY, state.me); else localStorage.removeItem(SESS_KEY); } catch (e) {} }
+  function meAccount() { for (var i = 0; i < state.accounts.length; i++) if (state.accounts[i].id === state.me) return state.accounts[i]; return null; }
+  function isMine(p) { return !!(p && p.local && p.owner && p.owner === state.me); }
+  function myProfiles() { return state.local.filter(isMine); }
+  function registerAcc(name, pass) {
+    name = String(name || '').trim(); pass = String(pass || '');
+    if (name.length < 2) return '昵称至少 2 个字';
+    if (pass.length < 4) return '口令至少 4 位';
+    if (state.accounts.some(function (a) { return a.name.toLowerCase() === name.toLowerCase(); })) return '这个昵称已经被注册了，直接登录或换个昵称';
+    var id = 'acc:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    state.accounts.push({ id: id, name: name, pass: hashPass(pass), created: new Date().toISOString() });
+    if (state.accounts.length === 1) state.local.forEach(function (q) { if (q && !q.owner) q.owner = id; });   // 还没有主人的老档案归第一个注册的人
+    state.me = id; saveAccounts(); saveSession(); saveLS();
+    return '';
+  }
+  function loginAcc(name, pass) {
+    name = String(name || '').trim();
+    var a = null;
+    for (var i = 0; i < state.accounts.length; i++) if (state.accounts[i].name.toLowerCase() === name.toLowerCase()) { a = state.accounts[i]; break; }
+    if (!a) return '没有这个昵称的账号，先点「注册」';
+    if (a.pass !== hashPass(pass)) return '口令不对';
+    state.me = a.id; saveSession();
+    return '';
+  }
+  function logoutAcc() { state.me = null; saveSession(); }
+  function delProfile(id) {
+    var q = getProfile(id); if (!q) return;
+    if (!isMine(q)) { toast('只能删除自己账号下的档案'); return; }
+    if (!window.confirm('确定删除「' + q.name + '」这条档案吗？删了就找不回了')) return;
+    state.local = state.local.filter(function (x) { return x.id !== id; });
+    if (state.photos && state.photos[id]) { delete state.photos[id]; savePhotos(); }
+    if (state.activeId === id) state.activeId = state.local.length ? state.local[0].id : (state.server.length ? state.server[0].id : (state.demo.length ? state.demo[0].id : null));
+    if (state.compareId === id) state.compareId = null;
+    saveLS(); renderAll(); if (!$('accModal').hidden) renderAccountModal();
+    toast('已删除「' + q.name + '」');
+  }
+  function editProfile(id) {
+    var q = getProfile(id); if (!q) return;
+    if (!isMine(q)) { toast('只能编辑自己账号下的档案'); return; }
+    resetForm();
+    state.editingId = id;
+    openModal('manual');
+    state.editingId = id;
+    $('modalTitle').textContent = '编辑档案 · ' + q.name;
+    $('btnFormSave').textContent = '保存修改';
+    var e = extOf(q);
+    fillForm({ name: q.name, source: q.source || '手动', adr: q.raw.adr, hs: q.raw.hs, rating: q.raw.rating, kd: q.raw.kd, apr: q.raw.apr, rws: q.raw.rws, kpr: q.raw.kpr, surviving: q.raw.surviving, multi: q.raw.multi, matches: q.matches, winRate: q.winRate, kast: q.raw.kast, fkr: q.raw.fkr, note: q.note || '', season: e.season || '' });
+    if (q.elo && q.elo.level) $('fLevel').value = q.elo.level;
+    state.pendingExt = (e && typeof e === 'object') ? e : null;
+  }
+
   // 多杀回合 % =（3杀 + 4杀 + 5杀）÷ 总回合；总回合 ≈ 场均击杀 × 场次 ÷ KPR
   function multiFromExt(ext, matches, kpr) {
     if (!ext || ext.mk3 == null || !matches || !ext.avgKill || !kpr) return null;
@@ -84,7 +148,7 @@
       updated: p.updated || '', matches: num(p.matches), wins: num(p.wins),
       winRate: num(p.winRate != null ? p.winRate : raw.winRate),
       note: p.note || '', raw: {}, recent: Array.isArray(p.recent) ? p.recent : [],
-      elo: p.elo || null, demo: !!p.demo,
+      elo: p.elo || null, demo: !!p.demo, owner: p.owner || null,
       ext: (p.ext && typeof p.ext === 'object') ? p.ext : {}   // 附加数据：KPR / IMPACT / 排名 / 角色定位 等
     };
     ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr', 'kpr', 'impact', 'surviving', 'multi'].forEach(function (k) { out.raw[k] = num(raw[k]); });
@@ -179,11 +243,16 @@
     var cmp = getProfile(state.compareId);
     if (!p) {
       $('pName').textContent = '还没有档案';
+      if ($('btnEditProf')) $('btnEditProf').hidden = true;
+      if ($('btnDelProf')) $('btnDelProf').hidden = true;
       $('pSource').hidden = true;
       $('pMeta').innerHTML = '点右上角「导入数据」，用 5E 截图识别或手动填写生成第一张雷达。';
       return;
     }
     $('pName').textContent = p.name;
+    var mine = isMine(p);
+    if ($('btnEditProf')) $('btnEditProf').hidden = !mine;
+    if ($('btnDelProf')) $('btnDelProf').hidden = !mine;
     var b = $('pSource'); b.hidden = false;
     b.textContent = p.demo ? '示例数据' : (p.server ? '5E 自动' : p.source);
     b.className = 'badge' + (p.demo ? ' demo' : (p.server ? '' : ' tw'));
@@ -842,7 +911,7 @@
     if (!state.activeId || !getProfile(state.activeId)) {
       var list = allProfiles(); state.activeId = list.length ? list[0].id : null;
     }
-    renderList(); renderCompareSelect(); renderHeader(); renderDataCard(); renderBoard(); renderRecent(); renderExtra();
+    renderList(); renderCompareSelect(); renderHeader(); renderDataCard(); renderBoard(); renderRecent(); renderExtra(); renderAccountChip();
   }
 
   // ---------- 分享图（导出数据图卡片 1600×900 PNG） ----------
@@ -914,13 +983,66 @@
   }
 
   // ---------- 弹窗 / Tabs ----------
+  // ---------- 账号 UI ----------
+  function renderAccountChip() {
+    var b = $('btnAccount'); if (!b) return;
+    var a = meAccount();
+    b.textContent = a ? ('账号：' + a.name) : '登录 / 注册';
+    b.classList.toggle('on', !!a);
+  }
+  function renderAccountModal() {
+    var box = $('accModal'); if (!box) return;
+    var a = meAccount();
+    $('accGuest').hidden = !!a; $('accUser').hidden = !a;
+    if (!a) {
+      Array.prototype.forEach.call(box.querySelectorAll('[data-acctab]'), function (t) { t.classList.toggle('on', t.getAttribute('data-acctab') === state.accTab); });
+      $('btnAccSubmit').textContent = state.accTab === 'reg' ? '注册并登录' : '登录';
+      $('accHint').textContent = state.accTab === 'reg'
+        ? '注册后你就是这个账号的主人：以后只能改 / 删自己名下的档案，别人的动不了。账号只存在当前浏览器里。'
+        : '登录后可以管理自己名下的档案；账号只存在当前浏览器里。';
+      $('accErr').textContent = '';
+      return;
+    }
+    $('accWho').textContent = a.name;
+    $('accAv').textContent = (a.name || '?').trim().charAt(0).toUpperCase();
+    var mine = myProfiles();
+    $('accMeta').textContent = '共 ' + mine.length + ' 条档案 · 注册于 ' + fmtDate(a.created);
+    $('accCount').textContent = mine.length ? mine.length + ' 条' : '';
+    $('accList').innerHTML = mine.length ? mine.map(function (q) {
+      var si = seasonInfo(q);
+      var lb = ((si.year ? si.year + ' ' : '') + (si.code || '')).trim() || (q.source || '');
+      var sub = [];
+      if (q.raw.rating != null) sub.push('R ' + fmtVal(axisOf('rating'), q.raw.rating));
+      if (q.raw.adr != null) sub.push('ADR ' + fmtVal(axisOf('adr'), q.raw.adr));
+      return '<div class="acc-row" data-id="' + esc(q.id) + '">' +
+        '<div class="acc-row-t"><b>' + esc(q.name) + '</b><small>' + esc(lb + (sub.length ? ' · ' + sub.join(' · ') : '')) + '</small></div>' +
+        '<button class="btn ghost sm" type="button" data-aact="edit">编辑</button>' +
+        '<button class="btn ghost sm danger" type="button" data-aact="del">删除</button></div>';
+    }).join('') : '<div class="muted" style="padding:10px 2px">账号下还没有档案，关掉这个窗口点「导入数据」建第一条。</div>';
+    Array.prototype.forEach.call($('accList').querySelectorAll('.acc-row'), function (row) {
+      var id = row.getAttribute('data-id');
+      row.querySelector('[data-aact="edit"]').addEventListener('click', function () { closeAccountModal(); editProfile(id); });
+      row.querySelector('[data-aact="del"]').addEventListener('click', function () { delProfile(id); });
+    });
+  }
+  function openAccountModal(tab) {
+    if (tab) state.accTab = tab;
+    $('accModal').hidden = false; document.body.style.overflow = 'hidden';
+    $('accName').value = ''; $('accPass').value = '';
+    renderAccountModal();
+  }
+  function closeAccountModal() { $('accModal').hidden = true; document.body.style.overflow = ''; }
+
   function openModal(tab) {
+    state.editingId = null;
+    $('modalTitle').textContent = '导入数据';
+    if ($('btnFormSave')) $('btnFormSave').textContent = '保存并生成雷达';
     $('modal').hidden = false;
     document.body.style.overflow = 'hidden';
     switchTab(tab || 'ocr');
     fillJsonArea();
   }
-  function closeModal() { $('modal').hidden = true; document.body.style.overflow = ''; }
+  function closeModal() { state.editingId = null; $('modal').hidden = true; document.body.style.overflow = ''; }
   function switchTab(name) {
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.classList.toggle('on', t.getAttribute('data-tab') === name); });
     ['ocr', 'manual', 'json'].forEach(function (k) { $('pane-' + k).hidden = k !== name; });
@@ -942,6 +1064,14 @@
     e.preventDefault();
     var name = $('fName').value.trim();
     if (!name) { toast('先填个昵称'); $('fName').focus(); return; }
+    if (!state.me) {
+      var draft = {};
+      ['fName', 'fSource', 'fAdr', 'fHs', 'fRating', 'fKd', 'fApr', 'fRws', 'fKpr', 'fSurv', 'fMulti', 'fMatches', 'fWin', 'fKast', 'fFkr', 'fLevel', 'fNote', 'fSeason'].forEach(function (id) { draft[id] = $(id).value; });
+      state.pendingDraft = { fields: draft, ext: state.pendingExt, editingId: state.editingId };
+      closeModal(); openAccountModal(state.accounts.length ? 'login' : 'reg');
+      toast('先登录 / 注册一个账号，数据帮你留着了');
+      return;
+    }
     var mMatches = num($('fMatches').value);
     var raw = {
       adr: num($('fAdr').value), rating: num($('fRating').value), rws: num($('fRws').value),
@@ -971,17 +1101,28 @@
       if (pss.year && ext.year == null) ext.year = pss.year;
       if (pss.code && !ext.seasonCode) ext.seasonCode = pss.code;
     }
+    var editP = state.editingId ? getProfile(state.editingId) : null;
+    if (editP && isMine(editP)) {
+      editP.name = name; editP.source = $('fSource').value; editP.updated = new Date().toISOString();
+      editP.matches = mMatches; editP.winRate = num($('fWin').value);
+      editP.raw = raw; editP.note = $('fNote').value.trim(); editP.ext = ext;
+      editP.elo = $('fLevel').value.trim() ? { level: $('fLevel').value.trim(), value: null } : null;
+      state.pendingExt = null; state.editingId = null; state.activeId = editP.id;
+      saveLS(); closeModal(); renderAll();
+      toast('已保存「' + name + '」的修改');
+      return;
+    }
     var p = {
       id: 'loc:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       name: name, source: $('fSource').value, updated: new Date().toISOString(),
       matches: mMatches, winRate: num($('fWin').value),
-      raw: raw, recent: [], note: $('fNote').value.trim(), local: true, ext: ext,
+      raw: raw, recent: [], note: $('fNote').value.trim(), local: true, ext: ext, owner: state.me,
       elo: $('fLevel').value.trim() ? { level: $('fLevel').value.trim(), value: null } : null
     };
     state.pendingExt = null;
     state.local.push(p); state.activeId = p.id; state.compareId = null;
     saveLS(); closeModal(); renderAll();
-    toast('已生成「' + name + '」的雷达');
+    toast('已生成「' + name + '」的雷达（账号：' + (meAccount() ? meAccount().name : '') + '）');
   }
 
   // ---------- OCR ----------
@@ -1050,6 +1191,7 @@
   }
   function parseOcr(rawText) {
     var t = normalizeOcrText(rawText);
+    var tl = t.replace(/([A-Za-z])\s+(?=[A-Za-z])/g, '$1');   // 把 OCR 拆散的字母标签（S U R V I V I N G）捏回去
     var out = {};
     // 游戏昵称 / 游戏名称（截图里带「昵称：xxx」「游戏ID：xxx」这类字样时读出）
     out.name = grabStr([
@@ -1086,17 +1228,43 @@
       if (k != null && d) out.kd = Math.round(k / d * 100) / 100;
     }
 
+    // 兜底扫描：同一行里「标签 数字」成对出现（不管是不是 5E 布局；OCR 把字母认成 0/1/5/7/4 也尽量认回来）
+    (function () {
+      function applyLabelVal(rawLabel, val) {
+        if (!isFinite(val)) return;
+        var k = String(rawLabel || '').toUpperCase().replace(/[^A-Z0-9\u4e00-\u9fa5]/g, '')
+          .replace(/0/g, 'O').replace(/1/g, 'I').replace(/5/g, 'S').replace(/7/g, 'T').replace(/4/g, 'A');
+        if (/SURV|存活|生存/.test(k)) { var sv = val > 1 ? val / 100 : val; if (out.surviving == null && sv >= 0.05 && sv <= 1) out.surviving = Math.round(sv * 1000) / 1000; return; }
+        if (/KAST|不白给/.test(k)) { if (out.kast == null && val > 0 && val <= 100) out.kast = val; return; }
+        if (/IMPAC|1MPAC/.test(k)) { if (out.impact == null && val >= 0.2 && val <= 3) out.impact = val; return; }
+        if (/KPR/.test(k)) { if (out.kpr == null && val >= 0.05 && val <= 2.5) out.kpr = val; return; }
+        if (/MULTIK|MULTI/.test(k) || /多杀/.test(k)) { if (out.multi == null && val > 0.5 && val <= 40) out.multi = val; return; }
+        if (/ADR/.test(k)) { if (out.adr == null && val >= 5 && val <= 400) out.adr = val; return; }
+        if (/RWS/.test(k)) { if (out.rws == null && val > 0 && val <= 100) out.rws = val; return; }
+        if (/RAT/.test(k)) { var rr = val; if (rr > 5) rr = rr >= 50 ? rr / 100 : rr / 10; if (out.rating == null && rr >= 0.1 && rr <= 5) out.rating = Math.round(rr * 100) / 100; return; }
+      }
+      [t, tl].forEach(function (tx) {
+        String(tx || '').split(/\n/).forEach(function (ln) {
+          var re = /([A-Za-z\u4e00-\u9fa5][A-Za-z\u4e00-\u9fa5\/\.\-]{1,15})\s*[:：]?\s*(\d+(?:\.\d+)?)/g, m;
+          while ((m = re.exec(ln))) {
+            if (/\d$/.test(m[1])) continue;
+            applyLabelVal(m[1], parseFloat(m[2]));
+          }
+        });
+      });
+    })();
+
     // ---------- 5E App 战绩页布局（“同水平均值”六格 + 下方数据格：值在标签上一行） ----------
-    if (/同\s*水\s*平|KPR/i.test(t) && /surviv/i.test(t)) {
+    if (/KPR/i.test(tl) && (/surv/i.test(tl) || /同\s*水\s*平/.test(tl) || /IMPAC|1MPACT/i.test(tl) || /场均击杀|平均击杀/.test(tl) || /[345]\s*杀/.test(tl))) {
       var ext = {};
       var r = grab([/Rat\w*\s*(\d{1,3}(?:\.\d{1,2})?)/i], t);
       if (r != null && r > 5) r = r >= 50 ? r / 100 : r / 10;
       if (r != null && r >= 0.1 && r <= 5) out.rating = Math.round(r * 100) / 100;
       var rws2 = grab([/RWS\s*(\d{1,2}(?:\.\d{1,2})?)/i], t); if (rws2 != null) out.rws = rws2;
       var adr2 = grab([/ADR\s*(\d{1,3}(?:\.\d{1,2})?)/i], t); if (adr2 != null) out.adr = adr2;
-      var kpr = grab([/KPR\s*(\d(?:\.\d{1,2})?)/i], t);
-      var imp = grab([/IMPACT\s*(\d(?:\.\d{1,2})?)/i], t);
-      var surv = grab([/surviv\w*\s*(\d(?:\.\d{1,3})?)/i], t);
+      var kpr = grab([/KPR\s*(\d(?:\.\d{1,2})?)/i], t); if (kpr == null) kpr = grab([/KPR\s*(\d(?:\.\d{1,2})?)/i], tl);
+      var imp = grab([/(?:IMPACT|1MPACT|IMPAC)\s*(\d(?:\.\d{1,2})?)/i], t); if (imp == null) imp = grab([/(?:IMPACT|1MPACT|IMPAC)\s*(\d(?:\.\d{1,2})?)/i], tl);
+      var surv = grab([/surv\w*\s*(\d(?:\.\d{1,3})?)/i], t); if (surv == null) surv = grab([/surv\w*\s*(\d(?:\.\d{1,3})?)/i], tl);
       if (kpr != null) { ext.kpr = kpr; out.kpr = kpr; }
       if (imp != null) { ext.impact = imp; out.impact = imp; }
       if (surv != null) { ext.surviving = surv; out.surviving = surv; }
@@ -1106,8 +1274,9 @@
       var i, j;
       // K/D、爆头率、KAST：值在标签上一行（“1.22 51% 69%” 在 “K/D 爆头率 KAST” 上面），也兼容值在下一行
       for (i = 0; i < lines.length; i++) {
-        var lab = lines[i].replace(/\s+/g, '');
-        if (/K\/D/.test(lab) && /(爆头|KAST)/i.test(lab)) {
+        var lab = lines[i].replace(/\s+/g, '').replace(/[\d%]+/g, '');
+        var nLab = ((/(K[\/.1]?D)/i.test(lab)) ? 1 : 0) + ((/爆头|爆頭/.test(lab)) ? 1 : 0) + ((/KAST/i.test(lab)) ? 1 : 0);
+        if (nLab >= 2) {
           [nearLine(i, -1), nearLine(i, 1)].forEach(function (vl) {
             if (!vl) return;
             var ns = numsInLine(vl);
@@ -1148,11 +1317,17 @@
           }
         }
       }
+      // 3杀/4杀/5杀 另一种写法（“3杀 136 4杀 25 5杀 5”）
+      if (ext.mk3 == null) {
+        var flat0 = t.replace(/\s+/g, ' ');
+        var f3 = /3\s*杀[^\d]{0,8}(\d{1,3})/.exec(flat0), f4 = /4\s*杀[^\d]{0,8}(\d{1,3})/.exec(flat0), f5 = /5\s*杀[^\d]{0,8}(\d{1,3})/.exec(flat0);
+        if (f3) { ext.mk3 = parseInt(f3[1], 10); if (f4) ext.mk4 = parseInt(f4[1], 10); if (f5) ext.mk5 = parseInt(f5[1], 10); }
+      }
       // 多杀回合 %：由 3杀/4杀/5杀 + 场均击杀 + 场次 + KPR 算（5E 截图不直接给）
       // 排名 / 胜率 / 场次：“6W+ 46% 118”（OCR 常把 6W+ 认成 BW+）
-      var mr = /(?:^|\n)\s*([0-9A-Za-z]{1,4}W\+?)\s+(\d{1,3})%\s+(\d{1,4})(?:\s|$)/.exec(t);
+      var mr = /(?:^|\n)\s*([0-9A-Za-z\.]{1,5}W\+?)\s+(\d{1,3})%\s+(\d{1,4})(?:\s|$)/.exec(t);
       if (mr) {
-        ext.rank = mr[1].toUpperCase().replace(/^B(?=W)/, '6');
+        ext.rank = mr[1].toUpperCase().replace(/\./g, '').replace(/^B(?=W)/, '6');
         out.winRate = parseFloat(mr[2]);
         out.matches = parseInt(mr[3], 10);
       }
@@ -1263,9 +1438,11 @@
   }
   function importJsonString(str) {
     try {
+      if (!state.me) { closeModal(); openAccountModal(state.accounts.length ? 'login' : 'reg'); throw new Error('先登录 / 注册账号，再导入'); }
       var o = JSON.parse(str);
       if (!o || typeof o !== 'object' || !o.name) throw new Error('缺少 name');
       var p = normalizeProfile(o, 'loc:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), { local: true });
+      p.owner = state.me;
       var valid = AXES.filter(function (a) { return p.raw[a.key] != null; }).length;
       if (valid < 3) throw new Error('六维不足 3 项');
       p.updated = new Date().toISOString();
@@ -1280,8 +1457,67 @@
     $('btnImport').addEventListener('click', function () { openModal('ocr'); });
     $('btnModalClose').addEventListener('click', closeModal);
     $('modal').addEventListener('click', function (e) { if (e.target && e.target.getAttribute('data-close')) closeModal(); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (!$('modal').hidden) closeModal(); if ($('accModal') && !$('accModal').hidden) closeAccountModal(); } });
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.addEventListener('click', function () { switchTab(t.getAttribute('data-tab')); }); });
+    // 账号
+    $('btnAccount').addEventListener('click', function () { openAccountModal(); });
+    $('btnAccClose').addEventListener('click', closeAccountModal);
+    $('accModal').addEventListener('click', function (e) { if (e.target && e.target.getAttribute('data-close-acc')) closeAccountModal(); });
+    Array.prototype.forEach.call($('accModal').querySelectorAll('[data-acctab]'), function (t) {
+      t.addEventListener('click', function () { state.accTab = t.getAttribute('data-acctab'); renderAccountModal(); });
+    });
+    function accSubmit() {
+      var nm = $('accName').value.trim(), ps = $('accPass').value;
+      var err = state.accTab === 'reg' ? registerAcc(nm, ps) : loginAcc(nm, ps);
+      $('accErr').textContent = err || '';
+      if (err) return;
+      var wasReg = state.accTab === 'reg';
+      closeAccountModal(); renderAll();
+      toast(wasReg ? ('注册成功，欢迎 ' + nm) : ('已登录：' + nm));
+      // 如果之前是点了保存被拦下来登录的，把表单草稿还回去
+      if (state.pendingDraft) {
+        var dr = state.pendingDraft; state.pendingDraft = null;
+        openModal('manual');
+        Object.keys(dr.fields || {}).forEach(function (id) { if ($(id)) $(id).value = dr.fields[id]; });
+        state.pendingExt = dr.ext || null;
+        state.editingId = dr.editingId || null;
+        if (state.editingId) { var ep = getProfile(state.editingId); if (ep) { $('modalTitle').textContent = '编辑档案 · ' + ep.name; $('btnFormSave').textContent = '保存修改'; } }
+        toast('账号好了，核对下数据再点保存');
+      }
+    }
+    $('btnAccSubmit').addEventListener('click', accSubmit);
+    $('accPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') accSubmit(); });
+    $('btnAccLogout').addEventListener('click', function () { logoutAcc(); renderAll(); renderAccountModal(); toast('已退出登录'); });
+    $('btnAccRename').addEventListener('click', function () {
+      var a = meAccount(); if (!a) return;
+      var nm = (window.prompt('新的昵称（2~16 字）', a.name) || '').trim();
+      if (!nm) return;
+      if (nm.length < 2) { toast('昵称至少 2 个字'); return; }
+      if (state.accounts.some(function (x) { return x.id !== a.id && x.name.toLowerCase() === nm.toLowerCase(); })) { toast('这个昵称别的账号在用'); return; }
+      var old = a.name; a.name = nm;
+      state.local.forEach(function (q) { if (q.owner === a.id && q.name === old) q.name = nm; });
+      saveAccounts(); saveLS(); renderAll(); renderAccountModal(); toast('昵称已改为 ' + nm);
+    });
+    $('btnAccPwd').addEventListener('click', function () {
+      var a = meAccount(); if (!a) return;
+      var np = window.prompt('新的口令（至少 4 位）', '');
+      if (np == null) return;
+      if (String(np).length < 4) { toast('口令至少 4 位'); return; }
+      a.pass = hashPass(np); saveAccounts(); toast('口令已修改');
+    });
+    $('btnAccDel').addEventListener('click', function () {
+      var a = meAccount(); if (!a) return;
+      var n = myProfiles().length;
+      if (!window.confirm('删除账号「' + a.name + '」会同时删除它名下的 ' + n + ' 条档案，确定吗？')) return;
+      state.local.forEach(function (q) { if (q.owner === a.id && state.photos && state.photos[q.id]) delete state.photos[q.id]; });
+      state.local = state.local.filter(function (q) { return q.owner !== a.id; });
+      state.accounts = state.accounts.filter(function (x) { return x.id !== a.id; });
+      state.me = null; saveAccounts(); saveSession(); savePhotos(); saveLS();
+      if (!getProfile(state.activeId)) state.activeId = allProfiles().length ? allProfiles()[0].id : null;
+      closeAccountModal(); renderAll(); toast('账号已删除');
+    });
+    $('btnEditProf').addEventListener('click', function () { editProfile(state.activeId); });
+    $('btnDelProf').addEventListener('click', function () { delProfile(state.activeId); });
     $('cmpSel').addEventListener('change', function () { state.compareId = this.value || null; saveLS(); renderAll(); });
     $('btnShare').addEventListener('click', exportShare);
     Array.prototype.forEach.call(document.querySelectorAll('#dcMode .segbtn'), function (b) {
@@ -1339,6 +1575,7 @@
     bind();
     renderBench();
     loadLS();
+    loadAccounts();
     loadPhotos();
     loadRemote().then(function () {
       renderAll();
@@ -1349,5 +1586,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf };
+  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile };
 })();
