@@ -1,2 +1,2 @@
-# CS 雷达 v15 整包（批量上传多张截图：逐张 OCR 直接建档、重复照片（同图指纹）/同昵称同赛季同数据自动跳过不重复计数；榜单按赛季分开排名，顶部赛季切换按钮；资源版本 v=15；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/lIZye7bogc => @tar
+# CS 雷达 v16 整包（体验增强：侧栏档案搜索；表单赛季快捷按钮；「复制战绩」一键复制文案；榜单提示当前档案名次；退出登录/删号后账号弹窗默认登录 tab；全面回归通过；资源版本 v=16；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/XTKstTK8JD => @tar
