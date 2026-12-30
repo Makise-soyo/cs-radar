@@ -1,2 +1,2 @@
-# CS 雷达 v12 整包（OCR 再加固：字母被认错/夹数字 SURV1V1NG、A0R 之类能认回；标签和值被拆到两行也能读；账号弹窗新增「清空本机数据」一键清掉账号+本机档案+照片回到初始；资源版本 v=12；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/gLiDMu4DLv => @tar
+# CS 雷达 v13 整包（六维雷达「多杀回合 Multi-kill」改为 IMPACT 回合影响：雷达/六格/榜单/年度明细/手动表单/OCR 全链路同步；RWS 仍为底部横条起点 10；资源版本 v=13；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/TQYVErgThC => @tar
