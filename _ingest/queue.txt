@@ -1,2 +1,2 @@
-# CS 雷达 v25 整包（后端切换到独立专用 Supabase 新项目 almjvjsqoblyczrcagte；保留 v24 云端账号/共享榜单/头像照片同步/游客本地自动上传合并；档案/照片/账号操作走 csr_* RPC；需要站长在新项目 SQL Editor 执行 supabase/cs_radar_schema.sql 一次；资源版本 v=25；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/NPDl2VGiga => @tar
+# CS 雷达 v26 整包（年份限制从「只收 2026」放开为「2024 年及以后」，支持 24 S1 这种两位年份写法；前端 + 云端校验 + 文案同步；注意需站长再到 Supabase SQL Editor 跑一次新版 supabase/cs_radar_schema.sql 才会接受 2024/2025 档案；资源版本 v=26；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/XZJdPzLGlV => @tar
