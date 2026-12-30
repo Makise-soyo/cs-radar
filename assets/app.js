@@ -7,13 +7,14 @@
   var SVGNS = 'http://www.w3.org/2000/svg';
 
   // 六维：key / 名称 / 说明 / 原始值下限(0分) / 上限(100分) / 小数位
+  // 六维 = 5E「同水平均值」那六格：ADR / Rating / RWS / KPR / IMPACT / 存活率
   var AXES = [
-    { key: 'adr',    label: '火力', sub: 'ADR',       min: 35,   max: 105,  dec: 1, unit: '' },
-    { key: 'hs',     label: '枪法', sub: '爆头率 %',  min: 15,   max: 65,   dec: 1, unit: '%' },
-    { key: 'rating', label: '效率', sub: 'Rating',    min: 0.50, max: 1.50, dec: 2, unit: '' },
-    { key: 'kd',     label: '拼枪', sub: 'K/D',       min: 0.40, max: 1.60, dec: 2, unit: '' },
-    { key: 'apr',    label: '团队', sub: '助攻/回合', min: 0.05, max: 0.30, dec: 2, unit: '' },
-    { key: 'rws',    label: '关键', sub: 'RWS',       min: 3,    max: 15,   dec: 2, unit: '' }
+    { key: 'adr',       label: '火力', sub: 'ADR',       min: 35,   max: 105,  dec: 1, unit: '' },
+    { key: 'rating',    label: '效率', sub: 'Rating',    min: 0.50, max: 1.50, dec: 2, unit: '' },
+    { key: 'rws',       label: '关键', sub: 'RWS',       min: 9,    max: 15,   dec: 2, unit: '' },
+    { key: 'kpr',       label: '击杀', sub: 'KPR',       min: 0.40, max: 1.10, dec: 2, unit: '' },
+    { key: 'impact',    label: '影响', sub: 'IMPACT',    min: 0.70, max: 1.50, dec: 2, unit: '' },
+    { key: 'surviving', label: '生存', sub: '存活率',    min: 0.20, max: 0.50, dec: 2, unit: '' }
   ];
 
   var state = {
@@ -43,6 +44,7 @@
   function allProfiles() { return state.server.concat(state.local, state.demo); }
   function getProfile(id) { var a = allProfiles(); for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
   function score(axis, v) { if (v == null || !isFinite(v)) return null; return clamp01((v - axis.min) / (axis.max - axis.min)); }
+  function axisOf(k) { for (var i = 0; i < AXES.length; i++) if (AXES[i].key === k) return AXES[i]; return null; }
 
   // ---------- 本地存储 ----------
   function loadLS() {
@@ -50,7 +52,7 @@
       var raw = localStorage.getItem(LS_KEY);
       if (!raw) return;
       var d = JSON.parse(raw);
-      if (Array.isArray(d.profiles)) state.local = d.profiles.filter(function (p) { return p && p.name && p.raw; });
+      if (Array.isArray(d.profiles)) state.local = d.profiles.filter(function (p) { return p && p.name && p.raw; }).map(function (p, i) { return normalizeProfile(p, p.id || ('loc:' + i), { local: true }); }).filter(Boolean);
       state.activeId = d.activeId || null;
       state.compareId = d.compareId || null;
     } catch (e) {}
@@ -73,7 +75,11 @@
       elo: p.elo || null, demo: !!p.demo,
       ext: (p.ext && typeof p.ext === 'object') ? p.ext : {}   // 附加数据：KPR / IMPACT / 排名 / 角色定位 等
     };
-    ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr'].forEach(function (k) { out.raw[k] = num(raw[k]); });
+    ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr', 'kpr', 'impact', 'surviving'].forEach(function (k) { out.raw[k] = num(raw[k]); });
+    ['kpr', 'impact', 'surviving'].forEach(function (k) {
+      if (out.raw[k] == null && out.ext[k] != null) out.raw[k] = num(out.ext[k]);
+      if (out.raw[k] != null) out.ext[k] = out.raw[k];
+    });
     if (extra) Object.keys(extra).forEach(function (k) { out[k] = extra[k]; });
     return out;
   }
@@ -121,8 +127,8 @@
       var stag = (psi.code || psi.year) ? '<span class="pi-tag tseason">' + esc((psi.code || '') + (psi.year && !psi.code ? psi.year : '')) + '</span>' : '';
       var initial = esc((p.name || '?').trim().charAt(0).toUpperCase());
       var sub = [];
-      if (p.raw.rating != null) sub.push('R ' + fmtVal(AXES[2], p.raw.rating));
-      if (p.raw.adr != null) sub.push('ADR ' + fmtVal(AXES[0], p.raw.adr));
+      if (p.raw.rating != null) sub.push('R ' + fmtVal(axisOf('rating'), p.raw.rating));
+      if (p.raw.adr != null) sub.push('ADR ' + fmtVal(axisOf('adr'), p.raw.adr));
       if (p.matches != null) sub.push(p.matches + ' 场');
       var on = p.id === state.activeId;
       return '<button class="pitem' + (on ? ' on' : '') + '" data-id="' + esc(p.id) + '" role="option" aria-selected="' + on + '">' +
@@ -365,8 +371,7 @@
     if (p.raw.kd != null) items.push(['K/D', nfmt(p.raw.kd, 2)]);
     if (p.raw.hs != null) items.push(['爆头率', nfmt(p.raw.hs, 1) + '%']);
     if (p.raw.kast != null) items.push(['KAST', nfmt(p.raw.kast, 1) + '%']);
-    if (ex.kpr != null) items.push(['KPR', nfmt(ex.kpr, 2)]);
-    if (ex.surviving != null) items.push(['存活率', Math.round(Number(ex.surviving) * 100) + '%']);
+    if (p.raw.apr != null) items.push(['助攻/回合', nfmt(p.raw.apr, 2)]);
     if (ex.avgKill != null && ex.avgDeath != null) items.push(['场均 杀/死/助', nfmt(ex.avgKill, 1) + '/' + nfmt(ex.avgDeath, 1) + (ex.avgAssist != null ? '/' + nfmt(ex.avgAssist, 1) : '')]);
     if (ex.awp != null) items.push(['狙杀', ex.awp]);
     if (ex.firstKill != null) items.push(['首杀', ex.firstKill]);
@@ -435,7 +440,7 @@
       return n ? Math.round(sum / n * 100) / 100 : null;
     }
     var raw = {}, ext = { year: si.year, season: si.year + ' 全年' };
-    ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr'].forEach(function (k) { raw[k] = avg(function (q) { return q.raw ? q.raw[k] : null; }); });
+    ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr', 'kpr', 'impact', 'surviving'].forEach(function (k) { raw[k] = avg(function (q) { return q.raw ? q.raw[k] : null; }); });
     ['kpr', 'impact', 'surviving', 'avgKill', 'avgDeath', 'avgAssist', 'awp', 'firstKill', 'clutch', 'mk3', 'mk4', 'mk5'].forEach(function (k) {
       var v = avg(function (q) { var e = extOf(q); return e[k]; });
       if (v != null) ext[k] = v;
@@ -574,10 +579,9 @@
     if (y.raw.rating != null) items.push(['平均 Rating', nfmt(y.raw.rating, 2)]);
     if (y.raw.adr != null) items.push(['平均 ADR', nfmt(y.raw.adr, 1)]);
     if (y.raw.rws != null) items.push(['平均 RWS', nfmt(y.raw.rws, 2)]);
-    if (y.raw.kd != null) items.push(['平均 K/D', nfmt(y.raw.kd, 2)]);
-    if (y.raw.hs != null) items.push(['平均爆头率', nfmt(y.raw.hs, 1) + '%']);
-    if (y.raw.kast != null) items.push(['平均 KAST', nfmt(y.raw.kast, 1) + '%']);
-    if (y.ext.kpr != null) items.push(['平均 KPR', nfmt(y.ext.kpr, 2)]);
+    if (y.raw.kpr != null) items.push(['平均 KPR', nfmt(y.raw.kpr, 2)]);
+    if (y.raw.impact != null) items.push(['平均 IMPACT', nfmt(y.raw.impact, 2)]);
+    if (y.raw.surviving != null) items.push(['平均存活率', nfmt(y.raw.surviving, 2)]);
     if (y.best) items.push(['最佳赛季', y.best.code + ' ' + nfmt(y.best.p.raw.rating, 2)]);
     if (items.length > 10) items = items.slice(0, 10);
     s.push('<line x1="48" y1="838" x2="1552" y2="838" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>');
@@ -643,8 +647,9 @@
         '<span class="astat hi"><small>Rating</small>' + (q ? fv(q.raw && q.raw.rating, 2) : '—') + '</span>' +
         '<span class="astat"><small>ADR</small>' + (q ? fv(q.raw && q.raw.adr, 1) : '—') + '</span>' +
         '<span class="astat"><small>RWS</small>' + (q ? fv(q.raw && q.raw.rws, 2) : '—') + '</span>' +
-        '<span class="astat"><small>爆头率</small>' + (q && q.raw && q.raw.hs != null ? fv(q.raw.hs, 1) + '%' : '—') + '</span>' +
-        '<span class="astat"><small>K/D</small>' + (q ? fv(q.raw && q.raw.kd, 2) : '—') + '</span>' +
+        '<span class="astat"><small>KPR</small>' + (q ? fv(q.raw && q.raw.kpr, 2) : '—') + '</span>' +
+        '<span class="astat"><small>IMPACT</small>' + (q ? fv(q.raw && q.raw.impact, 2) : '—') + '</span>' +
+        '<span class="astat"><small>存活率</small>' + (q ? fv(q.raw && q.raw.surviving, 2) : '—') + '</span>' +
         '</div>';
     }).join('');
     box.innerHTML = '<div class="ahead"><h2>' + esc(yr.year) + ' 全年 · 各赛季明细</h2><span class="muted">一年 5 个赛季（S1–S5），已录 ' + yr.count + ' 个 · 同名档案自动汇总</span></div>' + rows;
@@ -812,11 +817,11 @@
   // ---------- 表单 ----------
   function fillForm(fields) {
     fields = fields || {};
-    var map = { name: 'fName', source: 'fSource', adr: 'fAdr', hs: 'fHs', rating: 'fRating', kd: 'fKd', apr: 'fApr', rws: 'fRws', matches: 'fMatches', winRate: 'fWin', kast: 'fKast', fkr: 'fFkr', level: 'fLevel', note: 'fNote', season: 'fSeason' };
+    var map = { name: 'fName', source: 'fSource', adr: 'fAdr', hs: 'fHs', rating: 'fRating', kd: 'fKd', apr: 'fApr', rws: 'fRws', kpr: 'fKpr', impact: 'fImpact', surviving: 'fSurv', matches: 'fMatches', winRate: 'fWin', kast: 'fKast', fkr: 'fFkr', level: 'fLevel', note: 'fNote', season: 'fSeason' };
     Object.keys(map).forEach(function (k) { if (fields[k] != null) $(map[k]).value = fields[k]; });
   }
   function resetForm() {
-    ['fName', 'fAdr', 'fHs', 'fRating', 'fKd', 'fApr', 'fRws', 'fMatches', 'fWin', 'fKast', 'fFkr', 'fLevel', 'fNote', 'fSeason'].forEach(function (id) { if ($(id)) $(id).value = ''; });
+    ['fName', 'fAdr', 'fHs', 'fRating', 'fKd', 'fApr', 'fRws', 'fKpr', 'fImpact', 'fSurv', 'fMatches', 'fWin', 'fKast', 'fFkr', 'fLevel', 'fNote', 'fSeason'].forEach(function (id) { if ($(id)) $(id).value = ''; });
     $('fSource').value = '手动';
     state.pendingExt = null;
   }
@@ -824,11 +829,18 @@
     e.preventDefault();
     var name = $('fName').value.trim();
     if (!name) { toast('先填个昵称'); $('fName').focus(); return; }
-    var raw = { adr: num($('fAdr').value), hs: num($('fHs').value), rating: num($('fRating').value), kd: num($('fKd').value), apr: num($('fApr').value), rws: num($('fRws').value), kast: num($('fKast').value), fkr: num($('fFkr').value) };
+    var raw = {
+      adr: num($('fAdr').value), rating: num($('fRating').value), rws: num($('fRws').value),
+      kpr: num($('fKpr').value), impact: num($('fImpact').value), surviving: num($('fSurv').value),
+      hs: num($('fHs').value), kd: num($('fKd').value), apr: num($('fApr').value),
+      kast: num($('fKast').value), fkr: num($('fFkr').value)
+    };
+    if (raw.surviving != null && raw.surviving > 1) raw.surviving = Math.round(raw.surviving) / 100;
     var valid = AXES.filter(function (a) { return raw[a.key] != null; }).length;
-    if (valid < 3) { toast('六维里至少填 3 项（ADR / 爆头率 / Rating / K/D / 助攻 / RWS）'); return; }
+    if (valid < 3) { toast('六维里至少填 3 项（ADR / Rating / RWS / KPR / IMPACT / 存活率）'); return; }
     var ext = {};
     if (state.pendingExt && typeof state.pendingExt === 'object') Object.keys(state.pendingExt).forEach(function (k) { if (state.pendingExt[k] != null) ext[k] = state.pendingExt[k]; });
+    ['kpr', 'impact', 'surviving'].forEach(function (k) { if (raw[k] != null) ext[k] = raw[k]; });
     var seasonStr = ($('fSeason') && $('fSeason').value ? $('fSeason').value : '').trim();
     var si = parseSeason(seasonStr);
     if (seasonStr) {
@@ -944,6 +956,10 @@
     out.fkr = grab([/(?:首杀率|首杀成功率|首杀)[^\d\n]{0,10}(\d{1,3}(?:\.\d{1,2})?)/], t);
     out.winRate = grab([/(?:胜率)[^\d\n]{0,10}(\d{1,3}(?:\.\d{1,2})?)/], t);
     out.matches = grab([/(?:场次|总场次|比赛数|对局数|已完赛|场数)[^\d\n]{0,10}(\d{1,4})/], t);
+    out.kpr = grab([/(?:KPR|每回合击杀)[^\d\n]{0,10}(\d(?:\.\d{1,2})?)/i], t);
+    out.impact = grab([/(?:IMPACT|回合影响)[^\d\n]{0,10}(\d(?:\.\d{1,2})?)/i], t);
+    out.surviving = grab([/(?:SURVIV\w*|存活率)[^\d\n]{0,10}(\d{1,3}(?:\.\d{1,2})?)/i], t);
+    if (out.surviving != null && out.surviving > 1) out.surviving = Math.round(out.surviving) / 100;
     if (out.kd == null) {
       var k = grab([/(?:场均击杀|平均击杀)[^\d\n]{0,10}(\d{1,2}(?:\.\d{1,2})?)/], t);
       var d = grab([/(?:场均死亡|平均死亡)[^\d\n]{0,10}(\d{1,2}(?:\.\d{1,2})?)/], t);
@@ -961,9 +977,9 @@
       var kpr = grab([/KPR\s*(\d(?:\.\d{1,2})?)/i], t);
       var imp = grab([/IMPACT\s*(\d(?:\.\d{1,2})?)/i], t);
       var surv = grab([/surviv\w*\s*(\d(?:\.\d{1,3})?)/i], t);
-      if (kpr != null) ext.kpr = kpr;
-      if (imp != null) ext.impact = imp;
-      if (surv != null) ext.surviving = surv;
+      if (kpr != null) { ext.kpr = kpr; out.kpr = kpr; }
+      if (imp != null) { ext.impact = imp; out.impact = imp; }
+      if (surv != null) { ext.surviving = surv; out.surviving = surv; }
       var lines = t.split(/\n/);
       var i, j;
       // K/D、爆头率、KAST：值在标签上一行（“1.22 51% 69%” 在 “K/D 爆头率 KAST” 上面）
@@ -1033,6 +1049,9 @@
     if (out.kd != null && (out.kd < 0 || out.kd > 10)) out.kd = null;
     if (out.rws != null && out.rws > 100) out.rws = null;
     if (out.apr != null && out.apr > 3) out.apr = null;
+    if (out.kpr != null && (out.kpr < 0.05 || out.kpr > 2.5)) out.kpr = null;
+    if (out.impact != null && (out.impact < 0.2 || out.impact > 3)) out.impact = null;
+    if (out.surviving != null && (out.surviving < 0.05 || out.surviving > 1)) out.surviving = null;
     return out;
   }
 
@@ -1079,7 +1098,7 @@
       state.ocrParsed = parsed;
       var filled = [];
       var fields = {};
-      ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr', 'winRate', 'matches'].forEach(function (k) {
+      ['adr', 'rating', 'rws', 'kpr', 'impact', 'surviving', 'hs', 'kd', 'apr', 'kast', 'fkr', 'winRate', 'matches'].forEach(function (k) {
         if (parsed[k] != null) { fields[k] = parsed[k]; filled.push(k); }
       });
       if (parsed.name && !$('fName').value.trim()) { fields.name = parsed.name; filled.push('nick'); }
@@ -1156,7 +1175,7 @@
     $('btnOcrToForm').addEventListener('click', function () {
       if (!state.ocrParsed) { toast('先识别一张截图'); return; }
       var f = {}, n = 0;
-      ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr', 'winRate', 'matches', 'name', 'season'].forEach(function (k) {
+      ['adr', 'rating', 'rws', 'kpr', 'impact', 'surviving', 'hs', 'kd', 'apr', 'kast', 'fkr', 'winRate', 'matches', 'name', 'season'].forEach(function (k) {
         if (state.ocrParsed[k] != null) { f[k] = state.ocrParsed[k]; n++; }
       });
       state.pendingExt = (state.ocrParsed.ext && typeof state.ocrParsed.ext === 'object') ? state.ocrParsed.ext : null;

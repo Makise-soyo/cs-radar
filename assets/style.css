@@ -209,7 +209,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .ahead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .ahead h2{font-size:14px;font-weight:800;letter-spacing:.5px;margin:0}
 .ahead .muted{font-size:12px}
-.arow{display:grid;grid-template-columns:50px repeat(7,minmax(0,1fr));gap:6px;align-items:center;margin-top:7px;padding:8px 10px;background:var(--card2);border:1px solid var(--line);border-radius:10px}
+.arow{display:grid;grid-template-columns:50px repeat(8,minmax(0,1fr));gap:6px;align-items:center;margin-top:7px;padding:8px 10px;background:var(--card2);border:1px solid var(--line);border-radius:10px}
 .aseas{font:800 15px var(--mono);color:#ffb98c;letter-spacing:.5px}
 .astat{display:flex;flex-direction:column;gap:1px;font:700 13px var(--mono);color:var(--txt);min-width:0;white-space:nowrap}
 .astat small{font:600 10.5px inherit;color:var(--dim);letter-spacing:.3px}

@@ -7,22 +7,42 @@
   "updated": "2026-12-30T01:30:00Z",
   "matches": 118,
   "winRate": 46.0,
-  "elo": { "level": "A", "value": null },
-  "raw": { "adr": 92.4, "hs": 51.0, "rating": 1.17, "kd": 1.22, "apr": 0.25, "rws": 12.04, "kast": 69.0, "fkr": 8.6 },
+  "elo": {
+   "level": "A",
+   "value": null
+  },
+  "raw": {
+   "adr": 92.4,
+   "hs": 51.0,
+   "rating": 1.17,
+   "kd": 1.22,
+   "apr": 0.25,
+   "rws": 12.04,
+   "kast": 69.0,
+   "fkr": 8.6
+  },
   "ext": {
-    "season": "2025 S4 · 优先排位",
-    "year": 2025,
-    "seasonCode": "S4",
-    "mode": "优先排位",
-    "rank": "6W+",
-    "roleMain": "RIFLER",
-    "role": "补枪手 · 清道夫",
-    "grade": "A",
-    "gradeSub": "优先排位",
-    "kpr": 0.84, "impact": 1.09, "surviving": 0.32,
-    "avgKill": 17.7, "avgDeath": 14.5, "avgAssist": 5.2,
-    "awp": 39, "firstKill": 214, "clutch": 73,
-    "mk3": 136, "mk4": 25, "mk5": 5
+   "season": "2025 S4 · 优先排位",
+   "year": 2025,
+   "seasonCode": "S4",
+   "mode": "优先排位",
+   "rank": "6W+",
+   "roleMain": "RIFLER",
+   "role": "补枪手 · 清道夫",
+   "grade": "A",
+   "gradeSub": "优先排位",
+   "kpr": 0.84,
+   "impact": 1.09,
+   "surviving": 0.32,
+   "avgKill": 17.7,
+   "avgDeath": 14.5,
+   "avgAssist": 5.2,
+   "awp": 39,
+   "firstKill": 214,
+   "clutch": 73,
+   "mk3": 136,
+   "mk4": 25,
+   "mk5": 5
   },
   "recent": []
  },
@@ -35,16 +55,87 @@
   "matches": 24,
   "wins": 13,
   "winRate": 54.2,
-  "elo": { "level": "A+", "value": 2140 },
-  "raw": { "adr": 82.4, "hs": 46.1, "rating": 1.08, "kd": 1.12, "apr": 0.17, "rws": 9.8, "kast": 70.4, "fkr": 12.6 },
+  "elo": {
+   "level": "A+",
+   "value": 2140
+  },
+  "raw": {
+   "adr": 82.4,
+   "hs": 46.1,
+   "rating": 1.08,
+   "kd": 1.12,
+   "apr": 0.17,
+   "rws": 9.8,
+   "kast": 70.4,
+   "fkr": 12.6
+  },
   "recent": [
-   { "t": 1798549200, "map": "Mirage", "win": true, "rating": 1.24, "adr": 92.4, "hs": 52.0, "kill": 22, "death": 15 },
-   { "t": 1798538400, "map": "Inferno", "win": false, "rating": 0.88, "adr": 70.2, "hs": 44.0, "kill": 14, "death": 18 },
-   { "t": 1798524000, "map": "Nuke", "win": true, "rating": 1.15, "adr": 85.0, "hs": 48.0, "kill": 19, "death": 12 },
-   { "t": 1798512000, "map": "Ancient", "win": true, "rating": 1.31, "adr": 96.1, "hs": 50.0, "kill": 24, "death": 14 },
-   { "t": 1798498800, "map": "Anubis", "win": false, "rating": 0.91, "adr": 74.6, "hs": 41.7, "kill": 15, "death": 17 },
-   { "t": 1798412400, "map": "Dust2", "win": true, "rating": 1.09, "adr": 83.2, "hs": 45.5, "kill": 18, "death": 13 }
-  ]
+   {
+    "t": 1798549200,
+    "map": "Mirage",
+    "win": true,
+    "rating": 1.24,
+    "adr": 92.4,
+    "hs": 52.0,
+    "kill": 22,
+    "death": 15
+   },
+   {
+    "t": 1798538400,
+    "map": "Inferno",
+    "win": false,
+    "rating": 0.88,
+    "adr": 70.2,
+    "hs": 44.0,
+    "kill": 14,
+    "death": 18
+   },
+   {
+    "t": 1798524000,
+    "map": "Nuke",
+    "win": true,
+    "rating": 1.15,
+    "adr": 85.0,
+    "hs": 48.0,
+    "kill": 19,
+    "death": 12
+   },
+   {
+    "t": 1798512000,
+    "map": "Ancient",
+    "win": true,
+    "rating": 1.31,
+    "adr": 96.1,
+    "hs": 50.0,
+    "kill": 24,
+    "death": 14
+   },
+   {
+    "t": 1798498800,
+    "map": "Anubis",
+    "win": false,
+    "rating": 0.91,
+    "adr": 74.6,
+    "hs": 41.7,
+    "kill": 15,
+    "death": 17
+   },
+   {
+    "t": 1798412400,
+    "map": "Dust2",
+    "win": true,
+    "rating": 1.09,
+    "adr": 83.2,
+    "hs": 45.5,
+    "kill": 18,
+    "death": 13
+   }
+  ],
+  "ext": {
+   "kpr": 0.72,
+   "impact": 1.02,
+   "surviving": 0.3
+  }
  },
  {
   "name": "示例 · 小美",
@@ -55,11 +146,46 @@
   "matches": 18,
   "wins": 9,
   "winRate": 50.0,
-  "elo": { "level": "B+", "value": 1780 },
-  "raw": { "adr": 74.6, "hs": 38.5, "rating": 0.97, "kd": 0.95, "apr": 0.21, "rws": 10.6, "kast": 68.2, "fkr": 9.8 },
+  "elo": {
+   "level": "B+",
+   "value": 1780
+  },
+  "raw": {
+   "adr": 74.6,
+   "hs": 38.5,
+   "rating": 0.97,
+   "kd": 0.95,
+   "apr": 0.21,
+   "rws": 10.6,
+   "kast": 68.2,
+   "fkr": 9.8
+  },
   "recent": [
-   { "t": 1798549200, "map": "Inferno", "win": true, "rating": 1.06, "adr": 78.9, "hs": 40.0, "kill": 17, "death": 12 },
-   { "t": 1798524000, "map": "Mirage", "win": false, "rating": 0.82, "adr": 64.0, "hs": 35.0, "kill": 11, "death": 16 }
-  ]
+   {
+    "t": 1798549200,
+    "map": "Inferno",
+    "win": true,
+    "rating": 1.06,
+    "adr": 78.9,
+    "hs": 40.0,
+    "kill": 17,
+    "death": 12
+   },
+   {
+    "t": 1798524000,
+    "map": "Mirage",
+    "win": false,
+    "rating": 0.82,
+    "adr": 64.0,
+    "hs": 35.0,
+    "kill": 11,
+    "death": 16
+   }
+  ],
+  "ext": {
+   "kpr": 0.66,
+   "impact": 0.95,
+   "surviving": 0.34
+  }
  }
 ]
