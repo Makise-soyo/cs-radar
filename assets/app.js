@@ -36,7 +36,10 @@
     me: null,       // 当前登录的账号 id
     accTab: 'login',// 账号弹窗 tab：login | reg
     editingId: null, // 正在编辑的档案 id
-    pendingDraft: null // 未登录时点了保存的表单草稿，登录/注册后恢复
+    pendingDraft: null, // 未登录时点了保存的表单草稿，登录/注册后恢复
+    pendingPhotoHash: null, // 刚上传的截图指纹
+    boardSeason: null, // 榜单当前选中的赛季
+    search: '' // 侧栏档案搜索词
   };
 
   // ---------- 小工具 ----------
@@ -109,6 +112,8 @@
     if (!window.confirm('确定清空这台设备上的全部数据吗？\n（账号 + 所有本机档案 + 照片，清完回到初始示例状态，找不回来）')) return;
     state.local = []; state.accounts = []; state.me = null; state.photos = {}; state.photoHashes = [];
     state.activeId = null; state.compareId = null; state.editingId = null; state.pendingDraft = null;
+    state.boardSeason = null; state.search = ''; state.accTab = 'reg';
+    if ($('profSearch')) $('profSearch').value = '';
     try { localStorage.removeItem(LS_KEY); localStorage.removeItem(ACC_KEY); localStorage.removeItem(SESS_KEY); localStorage.removeItem(PHOTO_KEY); localStorage.removeItem('csradar.photoHash.v1'); } catch (e) {}
     closeAccountModal(); if (!$('modal').hidden) closeModal();
     renderAll();
@@ -223,10 +228,20 @@
   // ---------- 渲染：列表 ----------
   function renderList() {
     var box = $('profileList');
-    var list = state.server.concat(state.local, state.demo);
-    $('profCount').textContent = list.length ? list.length + ' 人' : '';
-    if (!list.length) {
+    var all = state.server.concat(state.local, state.demo);
+    var q = String(state.search || '').trim().toLowerCase();
+    var list = !q ? all : all.filter(function (p) {
+      var si = seasonInfo(p);
+      var hay = [p.name, p.source, p.note, (si.year ? si.year + ' ' : '') + (si.code || ''), (si.code || '')].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    $('profCount').textContent = q ? (list.length + ' / ' + all.length + ' 人') : (all.length ? all.length + ' 人' : '');
+    if (!all.length) {
       box.innerHTML = '<div class="side-tip" style="border:0;padding:8px 2px">还没有档案，点右上角「导入数据」。</div>';
+      return;
+    }
+    if (!list.length) {
+      box.innerHTML = '<div class="side-tip" style="border:0;padding:8px 2px">没有匹配「' + esc(q) + '」的档案，换个词试试。</div>';
       return;
     }
     box.innerHTML = list.map(function (p) {
@@ -938,7 +953,12 @@
     }
     var rows = cur ? boardOf(cur) : [];
     var curLabel = seasons.length ? (seasons.filter(function (s) { return s.key === cur; })[0] || seasons[0]).label : '';
-    if (hint) hint.textContent = rows.length ? (curLabel + ' 赛季榜 · ' + rows.length + ' 人上榜 · 综合分 = 六维各折 0~100 取平均（至少 3 项）· 按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数 · RWS 仅展示不计分') : '';
+    var myRank = 0;
+    if (actP) {
+      var an = String(actP.name || '').trim().toLowerCase();
+      rows.forEach(function (r, i) { if (actKey === r.seasonKey && an === String(r.name || '').trim().toLowerCase() && !myRank) myRank = i + 1; });
+    }
+    if (hint) hint.textContent = rows.length ? (curLabel + ' 赛季榜 · ' + rows.length + ' 人上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · 综合分 = 六维各折 0~100 取平均（至少 3 项）· 按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数 · RWS 仅展示不计分') : '';
     if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">这个赛季还没有能上榜的档案（六维至少填 3 项才会进榜）</div>'; return; }
     var actName = actP ? String(actP.name || '').trim().toLowerCase() : '';
     box.innerHTML = rows.map(function (r, i) {
@@ -976,6 +996,51 @@
       var list = allProfiles(); state.activeId = list.length ? list[0].id : null;
     }
     renderList(); renderCompareSelect(); renderHeader(); renderDataCard(); renderBoard(); renderRecent(); renderExtra(); renderAccountChip();
+  }
+
+  // ---------- 复制战绩文案（发群里用） ----------
+  function buildShareText(p) {
+    if (!p) return '';
+    var si = seasonInfo(p);
+    var season = ((si.year || '') + ' ' + (si.code || '')).trim();
+    var bk = seasonBucketOf(p);
+    var lines = [];
+    lines.push('【CS 雷达】' + (p.name || '无名') + (season ? ' · ' + season : ''));
+    var comp = compositeOf(p.raw || {});
+    var rows = boardOf(bk.key), rank = 0;
+    rows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === String(p.name || '').trim().toLowerCase()) rank = rank || (i + 1); });
+    var head = [];
+    if (comp != null) head.push('综合 ' + comp.toFixed(1) + ' 分');
+    if (rank) head.push(bk.label + ' 赛季榜第 ' + rank + ' 名');
+    if (head.length) lines.push(head.join(' · '));
+    var sc = [];
+    AXES.forEach(function (a) { var v = p.raw ? p.raw[a.key] : null; if (v != null && isFinite(Number(v))) sc.push(a.label + ' ' + fmtVal(a, v) + a.unit); });
+    if (p.raw && p.raw.rws != null && isFinite(Number(p.raw.rws))) sc.push('RWS ' + Number(p.raw.rws).toFixed(2));
+    if (sc.length) lines.push(sc.join(' · '));
+    var extra = [];
+    if (p.matches != null) extra.push('场次 ' + p.matches);
+    var wr = p.winRate != null ? p.winRate : (p.wins != null && p.matches ? Math.round(p.wins / p.matches * 1000) / 10 : null);
+    if (wr != null) extra.push('胜率 ' + Number(wr).toFixed(1) + '%');
+    if (p.raw && p.raw.hs != null) extra.push('爆头率 ' + Number(p.raw.hs).toFixed(1) + '%');
+    if (p.raw && p.raw.kd != null) extra.push('K/D ' + Number(p.raw.kd).toFixed(2));
+    if (extra.length) lines.push(extra.join(' · '));
+    lines.push('https://' + REPO.split('/')[0].toLowerCase() + '.github.io/' + REPO.split('/')[1] + '/');
+    return lines.join('\n');
+  }
+  function copyShareText() {
+    var p = getProfile(state.activeId);
+    if (!p) { toast('先选一个档案'); return; }
+    var txt = buildShareText(p);
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); var ok = document.execCommand('copy'); ta.remove();
+        toast(ok ? '战绩文案已复制，去群里粘贴吧' : '复制失败，长按选择复制');
+      } catch (e) { toast('复制失败'); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { toast('战绩文案已复制，去群里粘贴吧'); }).catch(fallback);
+    } else fallback();
   }
 
   // ---------- 分享图（导出数据图卡片 1600×900 PNG） ----------
@@ -1090,6 +1155,7 @@
     });
   }
   function openAccountModal(tab) {
+    if (!state.me && !tab) tab = state.accounts.length ? 'login' : 'reg';
     if (tab) state.accTab = tab;
     $('accModal').hidden = false; document.body.style.overflow = 'hidden';
     $('accName').value = ''; $('accPass').value = '';
@@ -1122,6 +1188,7 @@
   function resetForm() {
     ['fName', 'fAdr', 'fHs', 'fRating', 'fKd', 'fApr', 'fRws', 'fKpr', 'fSurv', 'fMulti', 'fMatches', 'fWin', 'fKast', 'fFkr', 'fLevel', 'fNote', 'fSeason'].forEach(function (id) { if ($(id)) $(id).value = ''; });
     $('fSource').value = '手动';
+    Array.prototype.forEach.call(document.querySelectorAll('.seas-btn'), function (x) { x.classList.remove('on'); });
     state.pendingExt = null;
   }
   function onSave(e) {
@@ -1803,7 +1870,7 @@
     }
     $('btnAccSubmit').addEventListener('click', accSubmit);
     $('accPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') accSubmit(); });
-    $('btnAccLogout').addEventListener('click', function () { logoutAcc(); renderAll(); renderAccountModal(); toast('已退出登录'); });
+    $('btnAccLogout').addEventListener('click', function () { logoutAcc(); state.accTab = state.accounts.length ? 'login' : 'reg'; renderAll(); renderAccountModal(); toast('已退出登录'); });
     $('btnAccRename').addEventListener('click', function () {
       var a = meAccount(); if (!a) return;
       var nm = (window.prompt('新的昵称（2~16 字）', a.name) || '').trim();
@@ -1828,7 +1895,8 @@
       state.local.forEach(function (q) { if (q.owner === a.id && state.photos && state.photos[q.id]) delete state.photos[q.id]; });
       state.local = state.local.filter(function (q) { return q.owner !== a.id; });
       state.accounts = state.accounts.filter(function (x) { return x.id !== a.id; });
-      state.me = null; saveAccounts(); saveSession(); savePhotos(); saveLS();
+      state.me = null; state.accTab = state.accounts.length ? 'login' : 'reg';
+      saveAccounts(); saveSession(); savePhotos(); saveLS();
       if (!getProfile(state.activeId)) state.activeId = allProfiles().length ? allProfiles()[0].id : null;
       closeAccountModal(); renderAll(); toast('账号已删除');
     });
@@ -1837,6 +1905,14 @@
     $('btnDelProf').addEventListener('click', function () { delProfile(state.activeId); });
     $('cmpSel').addEventListener('change', function () { state.compareId = this.value || null; saveLS(); renderAll(); });
     $('btnShare').addEventListener('click', exportShare);
+    if ($('btnCopyText')) $('btnCopyText').addEventListener('click', copyShareText);
+    if ($('profSearch')) $('profSearch').addEventListener('input', function () { state.search = this.value; renderList(); });
+    Array.prototype.forEach.call(document.querySelectorAll('.seas-btn'), function (b) {
+      b.addEventListener('click', function () {
+        $('fSeason').value = b.getAttribute('data-season');
+        Array.prototype.forEach.call(document.querySelectorAll('.seas-btn'), function (x) { x.classList.toggle('on', x === b); });
+      });
+    });
     Array.prototype.forEach.call(document.querySelectorAll('#dcMode .segbtn'), function (b) {
       b.addEventListener('click', function () {
         var m = b.getAttribute('data-mode') || 'season';

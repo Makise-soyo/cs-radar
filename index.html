@@ -8,7 +8,7 @@
 <title>CS 雷达 · CS2 数据图</title>
 <meta name="description" content="CS2 选手数据图：左六维雷达环绕数值 + 右 ID / 段位排名，支持 5E 战绩自动拉取、截图识别或手动导入，朋友也能用，可导出 1600×900 数据图 PNG。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d10'/%3E%3Cpolygon points='16,4 26,10 26,22 16,28 6,22 6,10' fill='none' stroke='%23ff7a2f' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ff7a2f'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/style.css?v=15">
+<link rel="stylesheet" href="assets/style.css?v=16">
 </head>
 <body>
 
@@ -39,6 +39,7 @@
         <h2>档案</h2>
         <span class="side-count" id="profCount"></span>
       </div>
+      <div class="side-search"><input id="profSearch" type="search" placeholder="搜昵称 / 赛季…" autocomplete="off" aria-label="搜索档案"></div>
       <div id="profileList" class="plist" role="listbox" aria-label="玩家档案"></div>
       <div class="side-tip">
         <b>每人一个账号</b>：点右上角「登录 / 注册」建自己的账号，只能编辑 / 删除自己名下的档案；截图识别 / 手动填都能生成雷达。5E 自动数据在仓库 <code>players.json</code> 里填 uuid 即收录。
@@ -62,6 +63,7 @@
           </label>
           <button class="btn ghost sm" id="btnEditProf" type="button" hidden>编辑</button>
           <button class="btn ghost sm danger" id="btnDelProf" type="button" hidden>删除</button>
+          <button class="btn ghost sm" id="btnCopyText" type="button" title="复制一段战绩文案，直接发群里">复制战绩</button>
           <button class="btn primary sm" id="btnShare" type="button">导出数据图</button>
         </div>
       </div>
@@ -199,6 +201,19 @@
           <label><span>赛季（如 2025 S4）</span><input id="fSeason" type="text" maxlength="24" placeholder="2025 S4"></label>
           <label><span>段位 / ELO（选填）</span><input id="fLevel" type="text" maxlength="24" placeholder="比如：A+ / 2100"></label>
         </div>
+        <div class="seas-quick" aria-label="赛季快捷选择">
+          <span class="seas-lb">快捷赛季</span>
+          <button class="seas-btn" type="button" data-season="2025 S1">2025 S1</button>
+          <button class="seas-btn" type="button" data-season="2025 S2">2025 S2</button>
+          <button class="seas-btn" type="button" data-season="2025 S3">2025 S3</button>
+          <button class="seas-btn" type="button" data-season="2025 S4">2025 S4</button>
+          <button class="seas-btn" type="button" data-season="2025 S5">2025 S5</button>
+          <button class="seas-btn" type="button" data-season="2026 S1">2026 S1</button>
+          <button class="seas-btn" type="button" data-season="2026 S2">2026 S2</button>
+          <button class="seas-btn" type="button" data-season="2026 S3">2026 S3</button>
+          <button class="seas-btn" type="button" data-season="2026 S4">2026 S4</button>
+          <button class="seas-btn" type="button" data-season="2026 S5">2026 S5</button>
+        </div>
         <div class="frow one">
           <label><span>一句话备注（选填）</span><input id="fNote" type="text" maxlength="40" placeholder="比如：这赛季主打狙"></label>
         </div>
@@ -272,6 +287,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets/app.js?v=15"></script>
+<script src="assets/app.js?v=16"></script>
 </body>
 </html>
