@@ -1,2 +1,2 @@
-# CS 雷达 v8 整包（破缓存：index.html 资源改 assets/app.js?v=8 / style.css?v=8 + no-store meta，解决手机打开还是旧版没榜单/OCR 不读七项的缓存问题；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/qv4UCSWFup => @tar
+# CS 雷达 v9 整包（新增账号：每人昵称+口令注册登录、自己的档案可编辑/删除、账号面板管理自己；OCR 增强：字母粘连/拆散容错、标签数字成对兜底、3杀带标签兜底、放宽 5E 布局识别门槛；资源版本 v=9 破缓存；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/XgsQ7DUjKJ => @tar
