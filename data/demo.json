@@ -135,7 +135,10 @@
   "ext": {
    "kpr": 0.72,
    "impact": 1.02,
-   "surviving": 0.3
+   "surviving": 0.3,
+   "season": "2025 S3",
+   "seasonCode": "S3",
+   "year": 2025
   }
  },
  {
@@ -187,7 +190,10 @@
   "ext": {
    "kpr": 0.66,
    "impact": 0.95,
-   "surviving": 0.34
+   "surviving": 0.34,
+   "season": "2025 S2",
+   "seasonCode": "S2",
+   "year": 2025
   }
  }
 ]

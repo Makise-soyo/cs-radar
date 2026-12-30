@@ -302,3 +302,9 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .acc-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .acc-wipe{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;padding-top:12px;border-top:1px dashed var(--line)}
 .acc-wipe .muted{font-size:11.5px;line-height:1.5}
+
+/* 榜单赛季切换 */
+.btabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}
+.btab{background:transparent;border:1px solid var(--line);color:var(--muted);font:inherit;font-size:12px;font-weight:600;padding:5px 11px;border-radius:999px;cursor:pointer;transition:.15s}
+.btab:hover{color:var(--txt);border-color:var(--acc)}
+.btab.on{background:var(--acc);border-color:var(--acc);color:#1c0f04}

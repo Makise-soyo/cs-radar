@@ -31,6 +31,7 @@
     pendingExt: null, // OCR 识别出的扩展字段，保存档案时并入 ext
     mode: 'season',   // 'season' 单赛季 | 'year' 全年
     photos: {},     // id -> dataURL（本机照片，不上传）
+    photoHashes: [], // 已导入过的截图指纹（重复照片不重复计数）
     accounts: [],   // 本机账号列表 {id, name, pass(hash), created}
     me: null,       // 当前登录的账号 id
     accTab: 'login',// 账号弹窗 tab：login | reg
@@ -63,6 +64,7 @@
       state.activeId = d.activeId || null;
       state.compareId = d.compareId || null;
     } catch (e) {}
+    try { var ph = JSON.parse(localStorage.getItem('csradar.photoHash.v1') || '[]'); if (Array.isArray(ph)) state.photoHashes = ph; } catch (e) {}
   }
   function saveLS() {
     try {
@@ -105,9 +107,9 @@
   function logoutAcc() { state.me = null; saveSession(); }
   function wipeLocalAll() {
     if (!window.confirm('确定清空这台设备上的全部数据吗？\n（账号 + 所有本机档案 + 照片，清完回到初始示例状态，找不回来）')) return;
-    state.local = []; state.accounts = []; state.me = null; state.photos = {};
+    state.local = []; state.accounts = []; state.me = null; state.photos = {}; state.photoHashes = [];
     state.activeId = null; state.compareId = null; state.editingId = null; state.pendingDraft = null;
-    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(ACC_KEY); localStorage.removeItem(SESS_KEY); localStorage.removeItem(PHOTO_KEY); } catch (e) {}
+    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(ACC_KEY); localStorage.removeItem(SESS_KEY); localStorage.removeItem(PHOTO_KEY); localStorage.removeItem('csradar.photoHash.v1'); } catch (e) {}
     closeAccountModal(); if (!$('modal').hidden) closeModal();
     renderAll();
     toast('已清空本机数据，回到初始状态');
@@ -850,10 +852,38 @@
     if (n < 3) return null;
     return Math.round(sum / n * 1000) / 10;
   }
-  function boardOf() {
+  function seasonBucketOf(p) {
+    var si = seasonInfo(p);
+    if (si.year && si.code) return { key: si.year + '-' + si.code, label: String(si.year).slice(2) + ' ' + si.code, rank: si.year * 10 + parseInt(si.code.slice(1), 10) };
+    if (si.code) return { key: 'x-' + si.code, label: si.code, rank: parseInt(si.code.slice(1), 10) };
+    return { key: 'none', label: '未填赛季', rank: -1 };
+  }
+  function rawSig(raw) {
+    raw = raw || {};
+    return ['kpr', 'surviving', 'adr', 'kast', 'impact', 'rating', 'rws'].map(function (k) { return raw[k] == null ? '-' : Number(raw[k]).toFixed(2); }).join('|');
+  }
+  function dedupeProfiles(list) {
+    // 同一批里数据完全一样的档案（重复照片/重复导入）只算一条
+    var seen = {}, out = [];
+    list.forEach(function (q) { var sg = rawSig(q.raw); if (!seen[sg]) { seen[sg] = 1; out.push(q); } });
+    return out;
+  }
+  function boardSeasons() {
     var map = {}, order = [];
     allProfiles().forEach(function (p) {
       if (!p) return;
+      var b = seasonBucketOf(p);
+      if (!map[b.key]) { map[b.key] = { key: b.key, label: b.label, rank: b.rank }; order.push(map[b.key]); }
+    });
+    order.sort(function (a, b) { return b.rank - a.rank; });
+    return order.filter(function (s) { return boardOf(s.key).length > 0; });
+  }
+  function boardOf(seasonKey) {
+    var map = {}, order = [];
+    allProfiles().forEach(function (p) {
+      if (!p) return;
+      var b = seasonBucketOf(p);
+      if (seasonKey && b.key !== seasonKey) return;
       var k = String(p.name || '').trim().toLowerCase();
       if (!k) return;
       if (!map[k]) { map[k] = { name: p.name, list: [] }; order.push(k); }
@@ -861,7 +891,7 @@
     });
     var rows = [];
     order.forEach(function (k) {
-      var g = map[k], list = g.list, avg = {};
+      var g = map[k], list = dedupeProfiles(g.list), avg = {};
       AXES.forEach(function (a) {
         var s = 0, n = 0;
         list.forEach(function (q) { var v = q.raw ? q.raw[a.key] : null; if (v != null && isFinite(Number(v))) { s += Number(v); n++; } });
@@ -876,14 +906,10 @@
       var matches = 0, hasM = false;
       list.forEach(function (q) { if (q.matches != null && isFinite(Number(q.matches))) { matches += Number(q.matches); hasM = true; } });
       var rep = list.slice().sort(function (a, b) { return String(b.updated || '').localeCompare(String(a.updated || '')); })[0];
-      var seasons = [], seen = {};
-      list.forEach(function (q) {
-        var si = seasonInfo(q);
-        var lb = ((si.year ? String(si.year).slice(2) + ' ' : '') + (si.code || '')).trim();
-        if (lb && !seen[lb]) { seen[lb] = 1; seasons.push(lb); }
-      });
+      var bk = seasonBucketOf(rep);
       rows.push({
-        name: g.name, comp: comp, avg: avg, matches: hasM ? matches : null, rep: rep, seasons: seasons,
+        name: g.name, comp: comp, avg: avg, matches: hasM ? matches : null, rep: rep,
+        seasonKey: bk.key, seasonLabel: bk.label,
         demo: list.every(function (q) { return q.demo; }),
         server: list.some(function (q) { return q.server; }),
         count: list.length
@@ -893,12 +919,27 @@
     return rows;
   }
   function renderBoard() {
-    var box = $('boardList'), hint = $('boardHint');
+    var box = $('boardList'), hint = $('boardHint'), tabs = $('boardTabs');
     if (!box) return;
-    var rows = boardOf();
-    if (hint) hint.textContent = rows.length ? (rows.length + ' 人上榜 · 综合分 = 六维各自折 0~100 后取平均（至少 3 项）· 同名多赛季自动合并 · RWS 仅展示不计分') : '';
-    if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">还没有能上榜的档案（六维至少填 3 项才会进榜）</div>'; return; }
+    var seasons = boardSeasons();
     var actP = getProfile(state.activeId);
+    var actKey = actP ? seasonBucketOf(actP).key : null;
+    var cur = state.boardSeason;
+    if (!cur || !seasons.some(function (s) { return s.key === cur; })) {
+      cur = (actKey && seasons.some(function (s) { return s.key === actKey; })) ? actKey : (seasons.length ? seasons[0].key : null);
+      state.boardSeason = cur;
+    }
+    if (tabs) {
+      tabs.innerHTML = seasons.map(function (s) { return '<button class="btab' + (s.key === cur ? ' on' : '') + '" type="button" data-sk="' + esc(s.key) + '">' + esc(s.label) + '</button>'; }).join('');
+      tabs.hidden = !seasons.length;
+      Array.prototype.forEach.call(tabs.querySelectorAll('.btab'), function (el) {
+        el.addEventListener('click', function () { state.boardSeason = el.getAttribute('data-sk'); renderBoard(); });
+      });
+    }
+    var rows = cur ? boardOf(cur) : [];
+    var curLabel = seasons.length ? (seasons.filter(function (s) { return s.key === cur; })[0] || seasons[0]).label : '';
+    if (hint) hint.textContent = rows.length ? (curLabel + ' 赛季榜 · ' + rows.length + ' 人上榜 · 综合分 = 六维各折 0~100 取平均（至少 3 项）· 按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数 · RWS 仅展示不计分') : '';
+    if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">这个赛季还没有能上榜的档案（六维至少填 3 项才会进榜）</div>'; return; }
     var actName = actP ? String(actP.name || '').trim().toLowerCase() : '';
     box.innerHTML = rows.map(function (r, i) {
       var rk = i + 1;
@@ -907,13 +948,12 @@
       if (r.demo) tags += '<span class="pi-tag tdemo">示例</span>';
       if (r.server) tags += '<span class="pi-tag t5e">5E</span>';
       if (!r.demo && !r.server) tags += '<span class="pi-tag tw">' + esc(r.rep.source || '本机') + '</span>';
-      r.seasons.slice(0, 3).forEach(function (s) { tags += '<span class="pi-tag tseason">' + esc(s) + '</span>'; });
       if (r.count > 1) tags += '<span class="pi-tag">' + r.count + ' 条</span>';
       var stats = AXES.map(function (a) {
         var v = r.avg[a.key];
         return '<span class="bstat"><small>' + esc(a.label) + '</small><b>' + (v == null ? '—' : fmtVal(a, v) + a.unit) + '</b></span>';
       }).join('') + '<span class="bstat brws"><small>RWS</small><b>' + (r.avg.rws == null ? '—' : Number(r.avg.rws).toFixed(2)) + '</b></span>';
-      var on = actName && actName === String(r.name || '').trim().toLowerCase();
+      var on = actName && actKey === r.seasonKey && actName === String(r.name || '').trim().toLowerCase();
       return '<button class="brow' + cls + (on ? ' on' : '') + '" type="button" data-id="' + esc(r.rep.id) + '">' +
         '<span class="brank">' + rk + '</span>' +
         '<span class="bwho"><span class="bn">' + esc(r.name) + '</span><span class="btags">' + tags + '</span></span>' +
@@ -1147,6 +1187,8 @@
     };
     state.pendingExt = null;
     state.local.push(p); state.activeId = p.id; state.compareId = null;
+    notePhotoHash(state.pendingPhotoHash); state.pendingPhotoHash = null;
+    state.boardSeason = null;
     saveLS(); closeModal(); renderAll();
     toast('已生成「' + name + '」的雷达（账号：' + (meAccount() ? meAccount().name : '') + '）');
   }
@@ -1498,6 +1540,44 @@
     return out;
   }
 
+  function fileHash(file) {
+    return new Promise(function (res) {
+      try {
+        var fr = new FileReader();
+        fr.onload = function () {
+          try {
+            var b = new Uint8Array(fr.result), h = 2166136261 >>> 0;
+            for (var i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619) >>> 0; }
+            res(b.length.toString(36) + '-' + h.toString(36));
+          } catch (e) { res(''); }
+        };
+        fr.onerror = function () { res(''); };
+        fr.readAsArrayBuffer(file);
+      } catch (e) { res(''); }
+    });
+  }
+  function savePhotoHashes() { try { localStorage.setItem('csradar.photoHash.v1', JSON.stringify(state.photoHashes || [])); } catch (e) {} }
+  function notePhotoHash(h) {
+    if (!h) return;
+    state.photoHashes = state.photoHashes || [];
+    if (state.photoHashes.indexOf(h) < 0) state.photoHashes.push(h);
+    savePhotoHashes();
+  }
+  // 单张识别（含缺字段时的第二遍补识别）
+  function recognizeOne(w, file, onStage) {
+    return preprocessImage(file).then(function (blob) { return w.recognize(blob); }).then(function (res) {
+      var text = (res && res.data && res.data.text) || '';
+      var parsed = parseOcr(text);
+      var miss1 = coreMissing(parsed);
+      if (!miss1.length) return { text: text, parsed: parsed };
+      if (onStage) onStage('再识别一遍补齐（缺：' + miss1.join(' / ') + '）…');
+      return preprocessImageAlt(file).then(function (blob2) { return w.recognize(blob2); }).then(function (res2) {
+        var text2 = (res2 && res2.data && res2.data.text) || '';
+        var parsed2 = parseOcr(text2);
+        return { text: text + (text2.trim() ? '\n\n—— 第二遍 ——\n' + text2 : ''), parsed: mergeParsed(parsed, parsed2) };
+      }).catch(function () { return { text: text, parsed: parsed }; });
+    });
+  }
   function runOcr(file) {
     if (!file) return;
     if (state.ocrBusy) return;
@@ -1506,23 +1586,10 @@
     $('ocrImg').src = url; $('ocrPreview').hidden = false;
     $('ocrBar').hidden = false; $('ocrBarFill').style.width = '0%'; $('ocrStatus').textContent = '准备中…';
     $('ocrOut').hidden = true;
-    var workerRef = null;
+    state.pendingPhotoHash = null;
+    fileHash(file).then(function (h) { state.pendingPhotoHash = h; });
     ensureOcrWorker().then(function (w) {
-      workerRef = w;
-      return preprocessImage(file).then(function (blob) { return w.recognize(blob); });
-    }).then(function (res) {
-      var text = (res && res.data && res.data.text) || '';
-      var parsed = parseOcr(text);
-      var miss1 = coreMissing(parsed);
-      if (!miss1.length) return { text: text, parsed: parsed };
-      // 第一遍缺核心字段 → 第二遍（灰度+对比增强+更大）补识别
-      $('ocrStatus').textContent = '再识别一遍补齐（缺：' + miss1.join(' / ') + '）…';
-      $('ocrBarFill').style.width = '55%';
-      return preprocessImageAlt(file).then(function (blob2) { return workerRef.recognize(blob2); }).then(function (res2) {
-        var text2 = (res2 && res2.data && res2.data.text) || '';
-        var parsed2 = parseOcr(text2);
-        return { text: text + (text2.trim() ? '\n\n—— 第二遍 ——\n' + text2 : ''), parsed: mergeParsed(parsed, parsed2) };
-      }).catch(function () { return { text: text, parsed: parsed }; });
+      return recognizeOne(w, file, function (st) { $('ocrStatus').textContent = st; $('ocrBarFill').style.width = '55%'; });
     }).then(function (rr) {
       var text = rr.text || '';
       $('ocrText').textContent = text.trim() || '（没有识别到文字）';
@@ -1551,6 +1618,132 @@
   }
 
   function handleOcrFile(file) { if (file && /^image\//.test(file.type || '')) runOcr(file); }
+
+  // 批量：多张截图逐张识别并直接建档（已登录账号名下）；重复照片/同数据重复导入不算
+  function buildBatchProfile(parsed, name) {
+    parsed = parsed || {};
+    var raw = {
+      adr: parsed.adr != null ? Number(parsed.adr) : null,
+      rating: parsed.rating != null ? Number(parsed.rating) : null,
+      rws: parsed.rws != null ? Number(parsed.rws) : null,
+      kpr: parsed.kpr != null ? Number(parsed.kpr) : null,
+      surviving: parsed.surviving != null ? Number(parsed.surviving) : null,
+      kast: parsed.kast != null ? Number(parsed.kast) : null,
+      impact: parsed.impact != null ? Number(parsed.impact) : null,
+      hs: parsed.hs != null ? Number(parsed.hs) : null,
+      kd: parsed.kd != null ? Number(parsed.kd) : null,
+      apr: parsed.apr != null ? Number(parsed.apr) : null,
+      fkr: parsed.fkr != null ? Number(parsed.fkr) : null
+    };
+    if (raw.surviving != null && raw.surviving > 1) raw.surviving = Math.round(raw.surviving) / 100;
+    var ext = {};
+    if (parsed.ext && typeof parsed.ext === 'object') Object.keys(parsed.ext).forEach(function (k) { if (parsed.ext[k] != null) ext[k] = parsed.ext[k]; });
+    ['kpr', 'surviving', 'impact'].forEach(function (k) { if (raw[k] != null) ext[k] = raw[k]; });
+    var matches = parsed.matches != null ? Number(parsed.matches) : null;
+    if (raw.kd == null && ext.avgKill && ext.avgDeath) raw.kd = Math.round(ext.avgKill / ext.avgDeath * 100) / 100;
+    if (raw.surviving == null) { var ds = deriveSurviving(raw, ext); if (ds != null) raw.surviving = ds; }
+    if (raw.apr == null && ext.avgAssist != null && ext.avgKill && raw.kpr) { var rds = Number(ext.avgKill) / Number(raw.kpr); if (rds > 0) raw.apr = Math.round(Number(ext.avgAssist) / rds * 100) / 100; }
+    if (raw.multi == null) { var mc = multiFromExt(ext, matches, raw.kpr); if (mc != null) raw.multi = mc; }
+    var seasonStr = (parsed.season || '').trim();
+    var si = parseSeason(seasonStr);
+    if (seasonStr) {
+      ext.season = seasonStr + (ext.mode ? ' · ' + ext.mode : '');
+      if (si.year) ext.year = si.year;
+      if (si.code) ext.seasonCode = si.code;
+    } else if (ext.season) {
+      var pss = parseSeason(ext.season);
+      if (pss.year && ext.year == null) ext.year = pss.year;
+      if (pss.code && !ext.seasonCode) ext.seasonCode = pss.code;
+    }
+    return {
+      id: 'loc:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: name, source: '截图识别', updated: new Date().toISOString(),
+      matches: matches, winRate: parsed.winRate != null ? Number(parsed.winRate) : null,
+      raw: raw, recent: [], note: '', local: true, ext: ext, owner: state.me, elo: null
+    };
+  }
+  function isDupProfile(p) {
+    var nk = String(p.name || '').trim().toLowerCase(), bk = seasonBucketOf(p).key, sg = rawSig(p.raw);
+    return state.local.concat(state.server, state.demo).some(function (q) {
+      if (!q) return false;
+      return String(q.name || '').trim().toLowerCase() === nk && seasonBucketOf(q).key === bk && rawSig(q.raw) === sg;
+    });
+  }
+  function runOcrBatch(files) {
+    if (state.ocrBusy || !files || !files.length) return;
+    if (!state.me) {
+      toast('批量导入前先登录 / 注册账号（右上角账号）');
+      closeModal(); openAccountModal(state.accounts.length ? 'login' : 'reg');
+      return;
+    }
+    state.ocrBusy = true;
+    var imgs = [];
+    for (var i = 0; i < files.length; i++) if (files[i] && /^image\//.test(files[i].type || '')) imgs.push(files[i]);
+    $('ocrPreview').hidden = true;
+    $('ocrBar').hidden = false; $('ocrBarFill').style.width = '0%';
+    $('ocrOut').hidden = false; $('ocrText').textContent = '准备批量识别…';
+    state.pendingPhotoHash = null;
+    var lines = [], saved = 0, dup = 0, fail = 0, seenHash = {}, lastSavedId = null;
+    var workerRef = null;
+    var chain = ensureOcrWorker().then(function (w) { workerRef = w; });
+    imgs.forEach(function (f, idx) {
+      chain = chain.then(function () {
+        var label = '第 ' + (idx + 1) + '/' + imgs.length + ' 张';
+        $('ocrStatus').textContent = label + '：读取中…';
+        $('ocrBarFill').style.width = Math.round(idx / imgs.length * 100) + '%';
+        return fileHash(f).then(function (h) {
+          var hasLocal = state.local.some(function (q) { return q.owner === state.me; });
+          if (h && hasLocal && (seenHash[h] || (state.photoHashes || []).indexOf(h) >= 0)) {
+            dup++; lines.push('＝ ' + label + '：重复照片，已跳过（不算数）'); return;
+          }
+          if (h) seenHash[h] = 1;
+          $('ocrStatus').textContent = label + '：识别中…';
+          return recognizeOne(workerRef, f, function (st) { $('ocrStatus').textContent = label + '：' + st; }).then(function (rr) {
+            var parsed = rr.parsed || {};
+            var nm = String(parsed.name || '').trim() || (meAccount() ? meAccount().name : '');
+            var valid = AXES.filter(function (a) { return parsed[a.key] != null; }).length;
+            if (!nm || valid < 3) {
+              fail++;
+              lines.push('✗ ' + label + '：' + (!nm ? '没认出昵称' : '只认出 ' + valid + ' 维数据（至少 3 维）') + '，跳过');
+              return;
+            }
+            var p = buildBatchProfile(parsed, nm);
+            var bk = seasonBucketOf(p);
+            if (isDupProfile(p)) {
+              dup++; lines.push('＝ ' + label + '：' + nm + '（' + bk.label + '）数据和已有档案一样，重复不算，已跳过');
+              if (h) notePhotoHash(h);
+              return;
+            }
+            state.local.push(p);
+            if (h) notePhotoHash(h);
+            lastSavedId = p.id;
+            saved++;
+            lines.push('✓ ' + label + '：' + nm + '（' + bk.label + '）Rating ' + (p.raw.rating != null ? Number(p.raw.rating).toFixed(2) : '—') + ' → 已保存');
+          });
+        }).catch(function (err) { fail++; lines.push('✗ ' + label + '：识别失败（' + ((err && err.message) || err) + '）'); })
+          .then(function () {
+            $('ocrText').textContent = lines.join('\n');
+            $('ocrStatus').textContent = '批量识别中… ' + (idx + 1) + '/' + imgs.length;
+            $('ocrBarFill').style.width = Math.round((idx + 1) / imgs.length * 100) + '%';
+          });
+      });
+    });
+    chain.then(function () {
+      if (lastSavedId) { state.activeId = lastSavedId; state.compareId = null; state.boardSeason = null; }
+      saveLS(); renderAll();
+      $('ocrStatus').textContent = '批量完成：保存 ' + saved + ' 条 · 重复跳过 ' + dup + ' 张 · 失败 ' + fail + ' 张';
+      $('ocrText').textContent = lines.join('\n');
+      toast('批量完成：保存 ' + saved + ' 条，重复跳过 ' + dup + ' 张' + (fail ? '，失败 ' + fail + ' 张' : ''));
+    }).catch(function (err) {
+      $('ocrStatus').textContent = '批量识别出错：' + ((err && err.message) || err);
+    }).then(function () { state.ocrBusy = false; });
+  }
+  function handleOcrFiles(files) {
+    var arr = [];
+    if (files) for (var i = 0; i < files.length; i++) { if (files[i] && /^image\//.test(files[i].type || '')) arr.push(files[i]); }
+    if (!arr.length) return;
+    if (arr.length === 1) runOcr(arr[0]); else runOcrBatch(arr);
+  }
 
   // ---------- JSON 导入导出 ----------
   function fillJsonArea() {
@@ -1658,14 +1851,15 @@
     $('profForm').addEventListener('submit', onSave);
     $('btnFormReset').addEventListener('click', function () { resetForm(); toast('已清空表单'); });
     $('btnPickImg').addEventListener('click', function () { $('ocrFile').click(); });
-    $('ocrFile').addEventListener('change', function () { handleOcrFile(this.files && this.files[0]); this.value = ''; });
+    $('ocrFile').addEventListener('change', function () { handleOcrFiles(this.files); this.value = ''; });
     $('dropZone').addEventListener('dragover', function (e) { e.preventDefault(); this.classList.add('drag'); });
     $('dropZone').addEventListener('dragleave', function () { this.classList.remove('drag'); });
-    $('dropZone').addEventListener('drop', function (e) { e.preventDefault(); this.classList.remove('drag'); handleOcrFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
+    $('dropZone').addEventListener('drop', function (e) { e.preventDefault(); this.classList.remove('drag'); handleOcrFiles(e.dataTransfer && e.dataTransfer.files); });
     document.addEventListener('paste', function (e) {
       if ($('modal').hidden || $('pane-ocr').hidden) return;
-      var items = (e.clipboardData && e.clipboardData.items) || [];
-      for (var i = 0; i < items.length; i++) { if (items[i].type && items[i].type.indexOf('image') === 0) { var f = items[i].getAsFile(); if (f) { e.preventDefault(); handleOcrFile(f); toast('已粘贴截图，开始识别…'); } break; } }
+      var items = (e.clipboardData && e.clipboardData.items) || [], pf = [];
+      for (var i = 0; i < items.length; i++) { if (items[i].type && items[i].type.indexOf('image') === 0) { var f = items[i].getAsFile(); if (f) pf.push(f); } }
+      if (pf.length) { e.preventDefault(); handleOcrFiles(pf); toast(pf.length > 1 ? ('已粘贴 ' + pf.length + ' 张截图，开始识别…') : '已粘贴截图，开始识别…'); }
     });
     $('btnOcrToForm').addEventListener('click', function () {
       if (!state.ocrParsed) { toast('先识别一张截图'); return; }
