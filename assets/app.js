@@ -40,7 +40,7 @@
     pendingDraft: null, // 未登录时点了保存的表单草稿，登录/注册后恢复
     pendingPhotoHash: null, // 刚上传的截图指纹
     boardSeason: null, // 榜单当前选中的赛季
-    boardMetric: 'comp', // 榜单当前指标：comp 综合 | fkrAvg 场均首杀 | clutchTotal 残局 | awpTotal 狙杀 | killTotal 击杀
+    boardMetric: 'comp', // 榜单当前指标：comp 综合 | fkrAvg 场均首杀 | clutchAvg 残局 | awpAvg 狙杀 | killAvg 击杀
     search: '' // 侧栏档案搜索词
   };
 
@@ -830,7 +830,7 @@
       '<div>榜单「综合分」不用六维平均，照 HLTV Rating 2.0 公开近似公式加权（1.00 = 平均水平）：<span>Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×(1−存活率) + 0.2372×IMPACT + 0.0032×ADR + 0.1587</span></div>' +
       '<div>再叠加三项修正：<span>首杀修正 = (首杀率% − 10) × 0.02（封顶 ±0.10；没填首杀率时用 首杀数 ÷ (场次×21 回合) 估算）</span><span>残局修正 = (残局数 ÷ 场次 − 0.35) × 0.15（封顶 ±0.08）</span><span>多杀修正 = (多杀回合% − 5) × 0.015（封顶 ±0.06；多杀率由 3/4/5 杀数 ÷ 回合估算）</span>哪项没数据就按 0 计、不扣分。</div>' +
       '<div>样本量：场次不足 20 场的，Rating 按「场次 ÷ 20」的比例向平均 1.00 收缩（综合分向 50 分收缩），防止一两把爆种霸榜。不计分的项：Rating 轴（平台综合值，不重复计分）、狙杀（已含在 KPR / ADR / IMPACT，且 HLTV 2.0 本身偏袒狙击手）、胜率（团队结果）、爆头率（打法风格）。</div>' +
-      '<div>最终 Rating = (HLTV 2.0 基础 + 首杀修正 + 残局修正 + 多杀修正) 经样本收缩；综合分 = 50 + (最终 Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进综合榜；RWS 只展示不计分；分项榜（场均首杀 / 残局 / 狙杀 / 击杀）按赛季分开排；站点只保留 2026 赛季数据。</div>';
+      '<div>最终 Rating = (HLTV 2.0 基础 + 首杀修正 + 残局修正 + 多杀修正) 经样本收缩；综合分 = 50 + (最终 Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进综合榜；RWS 只展示不计分；分项榜（场均首杀 / 残局 / 狙杀 / 击杀）全部按场均排（残局数、狙杀数、总击杀都 ÷ 场次），同样按赛季分开排；站点只保留 2026 赛季数据。</div>';
   }
 
   function renderRecent() {
@@ -893,11 +893,11 @@
   var MULTI_BASE = 5;          // 多杀回合占比基准 5%
   var FULL_MATCHES = 20;       // 场次不足 20 场，综合分按 场次/20 向平均（50 分）收缩，防小样本爆种
   var BOARD_METRICS = [
-    { key: 'comp',        label: '综合榜' },
-    { key: 'fkrAvg',      label: '场均首杀' },
-    { key: 'clutchTotal', label: '残局' },
-    { key: 'awpTotal',    label: '狙杀' },
-    { key: 'killTotal',   label: '击杀' }
+    { key: 'comp',       label: '综合榜' },
+    { key: 'fkrAvg',     label: '场均首杀' },
+    { key: 'clutchAvg',  label: '残局' },
+    { key: 'awpAvg',     label: '狙杀' },
+    { key: 'killAvg',    label: '击杀' }
   ];
   function clampNum(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function hltvRatingOf(raw) {
@@ -1062,17 +1062,17 @@
   function boardOf(seasonKey) { return boardRowsOf(seasonKey, 'comp'); }
   function metricDesc(metric) {
     if (metric === 'fkrAvg') return '场均首杀 = 首杀数合计 ÷ 场次合计（按场均排，越高越好）';
-    if (metric === 'clutchTotal') return '残局榜 = 残局总数合计（按总数排，小字为场均残局）';
-    if (metric === 'awpTotal') return '狙杀榜 = 狙杀总数合计（按总数排，小字为场均狙杀）';
-    if (metric === 'killTotal') return '击杀榜 = 总击杀数合计 = 场均击杀 × 场次（按总数排，小字为场均击杀）';
+    if (metric === 'clutchAvg') return '残局榜 = 残局数合计 ÷ 场次合计（按场均残局排，同分场次多在前）';
+    if (metric === 'awpAvg') return '狙杀榜 = 狙杀数合计 ÷ 场次合计（按场均狙杀排，同分场次多在前）';
+    if (metric === 'killAvg') return '击杀榜 = 总击杀数合计 ÷ 场次合计（按场均击杀排，同分场次多在前）';
     return '综合分 = HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权）+ 首杀（±0.10）/ 残局（±0.08）/ 多杀（±0.06）修正，不足 20 场按场次比例向 50 分收缩 · Rating 轴不重复计分，核心五项缺一不进榜 · RWS 只展示不计分';
   }
   function metricBigSmall(r, metric) {
     var mv = r.mv || {};
     if (metric === 'fkrAvg') return { big: mv.fkrAvg.toFixed(2), small: '场均首杀' };
-    if (metric === 'clutchTotal') return { big: String(mv.clutchTotal), small: '残局总数' };
-    if (metric === 'awpTotal') return { big: String(mv.awpTotal), small: '狙杀总数' };
-    if (metric === 'killTotal') return { big: String(mv.killTotal), small: '击杀总数' };
+    if (metric === 'clutchAvg') return { big: mv.clutchAvg.toFixed(2), small: '场均残局' };
+    if (metric === 'awpAvg') return { big: mv.awpAvg.toFixed(2), small: '场均狙杀' };
+    if (metric === 'killAvg') return { big: mv.killAvg.toFixed(1), small: '场均击杀' };
     return { big: r.comp.toFixed(1), small: '综合' };
   }
   function renderBoard() {
@@ -1118,7 +1118,7 @@
       : '';
     if (!rows.length) {
       var emptyTxt = metric === 'comp' ? '这里还没有能上榜的 2026 档案（综合分需要 KPR / 存活率 / ADR / KAST / IMPACT 五项齐全才进榜）'
-        : '这个赛季还没有「' + mLabel + '」数据（' + (metric === 'fkrAvg' ? '需要截图里的首杀数和场次' : metric === 'killTotal' ? '需要场均击杀和场次' : metric === 'awpTotal' ? '需要截图里的狙杀数和场次' : '需要截图里的残局数和场次') + '，重新识别 5E 截图或手动补填即可）';
+        : '这个赛季还没有「' + mLabel + '」数据（' + (metric === 'fkrAvg' ? '需要截图里的首杀数和场次' : metric === 'killAvg' ? '需要场均击杀和场次' : metric === 'awpAvg' ? '需要截图里的狙杀数和场次' : '需要截图里的残局数和场次') + '，重新识别 5E 截图或手动补填即可）';
       box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">' + esc(emptyTxt) + '</div>'; return;
     }
     var actName = actP ? String(actP.name || '').trim().toLowerCase() : '';
