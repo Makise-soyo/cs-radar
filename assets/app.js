@@ -82,8 +82,8 @@
   }
 
   // ---------- 云端后端（Supabase：昵称 + 口令账号 / 共享档案 / 头像照片） ----------
-  var CLOUD_URL = 'https://whwfzfavquzywviodtpt.supabase.co';
-  var CLOUD_KEY = 'sb_publishable_Icw86x0AfsF3R4D_gqgchA_CPh0auWG';
+  var CLOUD_URL = 'https://almjvjsqoblyczrcagte.supabase.co';
+  var CLOUD_KEY = 'sb_publishable_z7_My-bpFNS9EPGNUagtiQ_OTN8fbM_';
   var CLOUD_TOKEN_KEY = 'csradar.token.v1';
   function cloudRpc(fn, args) {
     var opt = { method: 'POST', headers: { 'apikey': CLOUD_KEY, 'Authorization': 'Bearer ' + CLOUD_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) };

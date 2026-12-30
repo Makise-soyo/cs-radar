@@ -50,7 +50,7 @@
 
 站点已经接好 Supabase 云端后端（账号 / 共享档案 / 头像照片），只需要站长在 Supabase Dashboard → SQL Editor 里执行一次初始化脚本：
 
-1. 打开 Supabase 项目（和 soyorin 同一个项目即可，表都用 `csr_` 前缀，互不影响）：https://supabase.co
+1. 打开本项目专用的 Supabase 项目（与 soyorin 分开，独立隔离）：https://supabase.co
 2. 左侧 **SQL Editor → New query**，把仓库里 `supabase/cs_radar_schema.sql` 整段粘贴进去 → **Run**（可重复执行，不会删已有数据）。
 3. 回到站点刷新，点右上角「登录 / 注册」注册第一个账号（建议站长先注册，第一个账号自动是站长 admin）。
 
