@@ -1,0 +1,2 @@
+# CS 雷达 v1 整包（不含 .github / _ingest）
+https://aka.doubaocdn.com/s/ov84DZraxt => @tar
