@@ -806,7 +806,10 @@
   function renderBench() {
     $('benchList').innerHTML = AXES.map(function (a) {
       return '<div>' + esc(a.label) + '（' + esc(a.sub) + '）<span>' + a.min + ' → 0 分 · ' + a.max + ' → 100 分</span></div>';
-    }).join('') + '<div>超过刻度封顶 100、低于封底 0；六维分数只用于相对比较。<span>分数 = (数值 − 下限) ÷ (上限 − 下限) × 100</span></div>';
+    }).join('') +
+      '<div>超过刻度封顶 100、低于封底 0；六维分数只用来画雷达图的形状。<span>雷达分数 = (数值 − 下限) ÷ (上限 − 下限) × 100</span></div>' +
+      '<div>榜单「综合分」不用六维平均，照 HLTV Rating 2.0 公开近似公式加权（1.00 = 平均水平）：<span>Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×(1−存活率) + 0.2372×IMPACT + 0.0032×ADR + 0.1587</span></div>' +
+      '<div>综合分 = 50 + (Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；Rating 轴本身是平台综合值，不重复计入；五项核心（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进榜；RWS 只展示不计分。</div>';
   }
 
   function renderRecent() {
@@ -857,15 +860,23 @@
     box.innerHTML = pills.map(function (h) { return '<span class="pill">' + h + '</span>'; }).join('');
   }
 
-  // ---------- 榜单（把所有人档案按昵称合并后按六维综合分排名） ----------
+  // ---------- 榜单（把所有人档案按昵称合并后按综合分排名） ----------
+  // 综合分改用 HLTV Rating 2.0 的近似加权公式（社区逆向权重，1.00 = 平均水平），不再六维等权平均：
+  //   Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×DPR + 0.2372×IMPACT + 0.0032×ADR + 0.1587
+  //   其中 DPR（每回合阵亡）≈ 1 − 存活率
+  // 再折算成百分制：综合分 = 50 + (Rating − 1.00) × 100，封顶 0~100（1.00 → 50 分，1.15 → 65 分）
+  // Rating 轴本身是平台给的综合值，不参与计算（避免重复计分）；五项核心缺任意一项不进榜
+  function hltvRatingOf(raw) {
+    if (!raw) return null;
+    var need = ['kpr', 'surviving', 'adr', 'kast', 'impact'];
+    for (var i = 0; i < need.length; i++) { var x = raw[need[i]]; if (x == null || x === '' || !isFinite(Number(x))) return null; }
+    var kpr = Number(raw.kpr), dpr = 1 - Number(raw.surviving), adr = Number(raw.adr), kast = Number(raw.kast), impact = Number(raw.impact);
+    return 0.0073 * kast + 0.3591 * kpr - 0.5329 * dpr + 0.2372 * impact + 0.0032 * adr + 0.1587;
+  }
   function compositeOf(avgRaw) {
-    var sum = 0, n = 0;
-    AXES.forEach(function (a) {
-      var v = avgRaw ? avgRaw[a.key] : null;
-      if (v != null && v !== '' && isFinite(Number(v))) { var s = score(a, Number(v)); if (s != null) { sum += s; n++; } }
-    });
-    if (n < 3) return null;
-    return Math.round(sum / n * 1000) / 10;
+    var r = hltvRatingOf(avgRaw);
+    if (r == null) return null;
+    return Math.round(clamp01(0.5 + (r - 1)) * 1000) / 10;
   }
   function seasonBucketOf(p) {
     var si = seasonInfo(p);
@@ -901,6 +912,8 @@
       if (seasonKey && seasonKey !== '__all__' && b.key !== seasonKey) return;
       var k = String(p.name || '').trim().toLowerCase();
       if (!k) return;
+      // 总排名：同名不合并，每个赛季单独占一行
+      if (seasonKey === '__all__') k = k + '|' + b.key;
       if (!map[k]) { map[k] = { name: p.name, list: [] }; order.push(k); }
       map[k].list.push(p);
     });
@@ -962,12 +975,12 @@
     var myRank = 0;
     if (actP) {
       var an = String(actP.name || '').trim().toLowerCase();
-      rows.forEach(function (r, i) { if ((isAll || actKey === r.seasonKey) && an === String(r.name || '').trim().toLowerCase() && !myRank) myRank = i + 1; });
+      rows.forEach(function (r, i) { if (actKey === r.seasonKey && an === String(r.name || '').trim().toLowerCase() && !myRank) myRank = i + 1; });
     }
     if (hint) hint.textContent = rows.length
-      ? (curLabel + (isAll ? '（全部赛季拉通）' : ' 赛季榜') + ' · ' + rows.length + ' 人上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · 综合分 = 六维各折 0~100 取平均（至少 3 项）· ' + (isAll ? '同名跨赛季取平均，同赛季重复照片/相同数据只算一条' : '按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数') + ' · RWS 仅展示不计分')
+      ? (curLabel + (isAll ? '（全部赛季拉通，每人每赛季单独排名）' : ' 赛季榜') + ' · ' + rows.length + ' 条上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · 综合分 = HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权，平均 1.00 记 50 分；Rating 轴不重复计分，五项缺一不进榜）· ' + (isAll ? '不跨赛季综合，每个赛季各占一行；同赛季重复照片/相同数据只算一条' : '按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数') + ' · RWS 仅展示不计分')
       : '';
-    if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">这个赛季还没有能上榜的档案（六维至少填 3 项才会进榜）</div>'; return; }
+    if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">这个赛季还没有能上榜的档案（综合分需要 KPR / 存活率 / ADR / KAST / IMPACT 五项齐全才进榜）</div>'; return; }
     var actName = actP ? String(actP.name || '').trim().toLowerCase() : '';
     box.innerHTML = rows.map(function (r, i) {
       var rk = i + 1;
@@ -982,7 +995,7 @@
         var v = r.avg[a.key];
         return '<span class="bstat"><small>' + esc(a.label) + '</small><b>' + (v == null ? '—' : fmtVal(a, v) + a.unit) + '</b></span>';
       }).join('') + '<span class="bstat brws"><small>RWS</small><b>' + (r.avg.rws == null ? '—' : Number(r.avg.rws).toFixed(2)) + '</b></span>';
-      var on = actName && (isAll || actKey === r.seasonKey) && actName === String(r.name || '').trim().toLowerCase();
+      var on = actName && actKey === r.seasonKey && actName === String(r.name || '').trim().toLowerCase();
       return '<button class="brow' + cls + (on ? ' on' : '') + '" type="button" data-id="' + esc(r.rep.id) + '">' +
         '<span class="brank">' + rk + '</span>' +
         '<span class="bwho"><span class="bn">' + esc(r.name) + '</span><span class="btags">' + tags + '</span></span>' +
@@ -1020,9 +1033,9 @@
     var rows = boardOf(bk.key), rank = 0;
     rows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === nk) rank = rank || (i + 1); });
     var allRows = boardOf('__all__'), allRank = 0;
-    allRows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === nk) allRank = allRank || (i + 1); });
+    allRows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === nk && r.seasonKey === bk.key) allRank = allRank || (i + 1); });
     var head = [];
-    if (comp != null) head.push('综合 ' + comp.toFixed(1) + ' 分');
+    if (comp != null) { var hr = hltvRatingOf(p.raw || {}); head.push('综合 ' + comp.toFixed(1) + ' 分' + (hr != null ? '（HLTV 2.0 近似 ' + hr.toFixed(2) + '）' : '')); }
     if (rank) head.push(bk.label + ' 赛季榜第 ' + rank + ' 名');
     if (allRank) head.push('总排名第 ' + allRank + ' 名');
     if (head.length) lines.push(head.join(' · '));
@@ -1993,5 +2006,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
+  window.CSRadar = { AXES: AXES, hltvRatingOf: hltvRatingOf, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
 })();
