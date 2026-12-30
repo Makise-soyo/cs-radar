@@ -12,7 +12,7 @@
 - **分享图**：一键导出 1080×1350 的 PNG 战绩卡片，发给开黑群
 - **3 种导入方式**
   1. **5E 自动**（推荐）：仓库 `players.json` 里填 5E uuid，GitHub Actions 每天定时拉最近对局算好写进 `data/`，页面自动出现「5E 自动」档案，含最近 10 场对局列表、KAST、首杀率、段位、胜率
-  2. **截图识别**：上传 / Ctrl+V 粘贴一张 5E 或 完美的个人数据截图，页面内离线 OCR（tesseract.js，本地资源、图片不上传）自动填表，核对后保存
+  2. **截图识别**：上传 / Ctrl+V 粘贴一张 5E 或完美的个人数据截图，页面内离线 OCR（tesseract.js，本地资源、图片不上传）自动填表，核对后保存
   3. **手动填写**：直接填 ADR / 爆头率 / Rating / K/D / 助攻回合 / RWS（最少 3 项就能成图）
 - **朋友也能用**
   - 截图 / 手填在任何人浏览器里都能直接生成（数据存本机）
@@ -75,10 +75,16 @@ data/players/<slug>.json   5E 自动档案（由脚本生成 / 覆盖）
 players.json               5E 自动拉取名单（uuid 填这里）
 scripts/fetch_5e.py        5E 拉取 + 聚合脚本
 scripts/test_fetch_5e.py   脚本的离线单测
-.github/workflows/pages.yml   推到 main 自动发布到 GitHub Pages
-.github/workflows/fetch.yml   每天定时拉 5E → 提交 data → 重新部署
+.github/workflows/pages.yml   推到 main → 同步 gh-pages 分支（Pages 发布源）
+.github/workflows/fetch.yml   每天定时拉 5E → 提交 data → 同步 gh-pages
 .github/workflows/ingest.yml  从 CDN tar 包整包同步（维护用）
 ```
+
+## 部署说明（不用改）
+
+- Pages 的发布源是 **`gh-pages` 分支 / root**（「Deploy from a branch」），`pages.yml` 在每次 push main 后强制把 main 同步过去，大约 1 分钟内生效。
+- 请不要在 `Settings → Pages` 里把 Source 改成「GitHub Actions」——那样推分支不会发布（`GITHUB_TOKEN` 也无权自动开启 Pages 站点）。
+- `fetch.yml` 每天北京时间 06:00 跑一次（也可在 Actions 里手动 Run workflow）；没配 `players.json` 或没设 `FIVE_E_TOKEN` 时安全跳过，不会报红。
 
 ## 隐私与限制
 
