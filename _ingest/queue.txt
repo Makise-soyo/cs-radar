@@ -1,2 +1,2 @@
-# CS 雷达 v10 整包（v9 账号系统 + 编辑/删除 + OCR 增强；并修复：截图 OCR 没读到昵称时直接拿账号名当档案名保存；资源版本 v=10；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/MnFV9s1B6X => @tar
+# CS 雷达 v11 整包（v10 + 表单加 novalidate：截图没读昵称、用账号名兜底时不会被浏览器 required 校验拦住保存；资源版本 v=11；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/eZ2rMDSRkt => @tar
