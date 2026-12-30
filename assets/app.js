@@ -40,6 +40,7 @@
     pendingDraft: null, // 未登录时点了保存的表单草稿，登录/注册后恢复
     pendingPhotoHash: null, // 刚上传的截图指纹
     boardSeason: null, // 榜单当前选中的赛季
+    boardMetric: 'comp', // 榜单当前指标：comp 综合 | fkrAvg 场均首杀 | clutchTotal 残局 | awpTotal 狙杀 | killTotal 击杀
     search: '' // 侧栏档案搜索词
   };
 
@@ -827,8 +828,9 @@
     }).join('') +
       '<div>超过刻度封顶 100、低于封底 0；六维分数只用来画雷达图的形状。<span>雷达分数 = (数值 − 下限) ÷ (上限 − 下限) × 100</span></div>' +
       '<div>榜单「综合分」不用六维平均，照 HLTV Rating 2.0 公开近似公式加权（1.00 = 平均水平）：<span>Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×(1−存活率) + 0.2372×IMPACT + 0.0032×ADR + 0.1587</span></div>' +
-      '<div>再叠加首杀 / 残局修正：<span>首杀修正 = (首杀率% − 10) × 0.02（封顶 ±0.10；没填首杀率时用 首杀数 ÷ (场次×21 回合) 估算）</span><span>残局修正 = (残局数 ÷ 场次 − 0.35) × 0.15（封顶 ±0.08）</span>哪项没数据就按 0 计、不扣分；多杀以及首杀/残局中属于 IMPACT 的部分已含在 IMPACT 里。</div>' +
-      '<div>最终 Rating = HLTV 2.0 基础 + 首杀修正 + 残局修正；综合分 = 50 + (最终 Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；Rating 轴本身是平台综合值，不重复计入；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进榜；RWS 只展示不计分；站点只保留 2026 赛季数据。</div>';
+      '<div>再叠加三项修正：<span>首杀修正 = (首杀率% − 10) × 0.02（封顶 ±0.10；没填首杀率时用 首杀数 ÷ (场次×21 回合) 估算）</span><span>残局修正 = (残局数 ÷ 场次 − 0.35) × 0.15（封顶 ±0.08）</span><span>多杀修正 = (多杀回合% − 5) × 0.015（封顶 ±0.06；多杀率由 3/4/5 杀数 ÷ 回合估算）</span>哪项没数据就按 0 计、不扣分。</div>' +
+      '<div>样本量：场次不足 20 场的，Rating 按「场次 ÷ 20」的比例向平均 1.00 收缩（综合分向 50 分收缩），防止一两把爆种霸榜。不计分的项：Rating 轴（平台综合值，不重复计分）、狙杀（已含在 KPR / ADR / IMPACT，且 HLTV 2.0 本身偏袒狙击手）、胜率（团队结果）、爆头率（打法风格）。</div>' +
+      '<div>最终 Rating = (HLTV 2.0 基础 + 首杀修正 + 残局修正 + 多杀修正) 经样本收缩；综合分 = 50 + (最终 Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进综合榜；RWS 只展示不计分；分项榜（场均首杀 / 残局 / 狙杀 / 击杀）按赛季分开排；站点只保留 2026 赛季数据。</div>';
   }
 
   function renderRecent() {
@@ -888,6 +890,16 @@
   var ROUNDS_PER_MATCH = 21;   // 首杀数 → 首杀率估算用的场均回合（CS2 MR12 约 21 回合/场）
   var FKR_BASE = 10;           // 首杀率基准 10%
   var CLUTCH_BASE = 0.35;      // 残局基准 0.35 个/场
+  var MULTI_BASE = 5;          // 多杀回合占比基准 5%
+  var FULL_MATCHES = 20;       // 场次不足 20 场，综合分按 场次/20 向平均（50 分）收缩，防小样本爆种
+  var BOARD_METRICS = [
+    { key: 'comp',        label: '综合榜' },
+    { key: 'fkrAvg',      label: '场均首杀' },
+    { key: 'clutchTotal', label: '残局' },
+    { key: 'awpTotal',    label: '狙杀' },
+    { key: 'killTotal',   label: '击杀' }
+  ];
+  function clampNum(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function hltvRatingOf(raw) {
     if (!raw) return null;
     var need = ['kpr', 'surviving', 'adr', 'kast', 'impact'];
@@ -905,10 +917,13 @@
     if (ext && ext.clutch != null && matches > 0 && isFinite(Number(ext.clutch))) return Number(ext.clutch) / Number(matches);
     return null;
   }
-  // 在 HLTV 2.0 基础 Rating 上叠加首杀 / 残局修正：
-  //   首杀修正 = (首杀率% − 10) × 0.02，封顶 ±0.10
-  //   残局修正 = (残局数÷场次 − 0.35) × 0.15，封顶 ±0.08
-  //   哪项没数据就按 0 计、不扣分；多杀/首杀/残局中属于 IMPACT 的部分已含在 IMPACT 里
+  // 综合分的「HLTV 2.0 基础 + 三项修正 + 样本收缩」：
+  //   基础：HLTV Rating 2.0 近似（KPR / 存活率→DPR / ADR / KAST / IMPACT），1.00 = 平均水平
+  //   首杀修正 = (首杀率% − 10) × 0.02，封顶 ±0.10（破点/开局价值）
+  //   残局修正 = (残局数÷场次 − 0.35) × 0.15，封顶 ±0.08（残局终结能力）
+  //   多杀修正 = (多杀回合% − 5) × 0.015，封顶 ±0.06（爆发力；多杀率由 3/4/5 杀数 ÷ 回合估算）
+  //   哪项没数据按 0 计不扣分；狙杀不单独加分（已含在 KPR/ADR/IMPACT，且 HLTV 2.0 本身偏袒狙击手）；胜率/爆头率属团队结果或打法风格，不计分
+  //   样本不足 20 场：最终 Rating = 1 + (Rating − 1) × 场次/20，往平均 50 分收缩
   function ratingPartsOf(raw, extra) {
     var base = hltvRatingOf(raw);
     if (base == null) return null;
@@ -916,11 +931,19 @@
     var fkr = extra.fkr != null && extra.fkr !== '' && isFinite(Number(extra.fkr)) ? Number(extra.fkr)
       : (raw && raw.fkr != null && raw.fkr !== '' && isFinite(Number(raw.fkr)) ? Number(raw.fkr) : null);
     var cpm = extra.clutchPerMatch != null && extra.clutchPerMatch !== '' && isFinite(Number(extra.clutchPerMatch)) ? Number(extra.clutchPerMatch) : null;
-    var openAdj = fkr == null ? 0 : Math.max(-0.10, Math.min(0.10, (fkr - FKR_BASE) * 0.02));
-    var clutchAdj = cpm == null ? 0 : Math.max(-0.08, Math.min(0.08, (cpm - CLUTCH_BASE) * 0.15));
-    openAdj = Math.round(openAdj * 1000) / 1000; clutchAdj = Math.round(clutchAdj * 1000) / 1000;
-    var bonus = Math.round((openAdj + clutchAdj) * 1000) / 1000;
-    return { base: base, openAdj: openAdj, clutchAdj: clutchAdj, bonus: bonus, final: base + openAdj + clutchAdj, fkr: fkr, clutchPerMatch: cpm };
+    var multi = extra.multi != null && extra.multi !== '' && isFinite(Number(extra.multi)) ? Number(extra.multi)
+      : (raw && raw.multi != null && raw.multi !== '' && isFinite(Number(raw.multi)) ? Number(raw.multi) : null);
+    var openAdj = fkr == null ? 0 : clampNum((fkr - FKR_BASE) * 0.02, -0.10, 0.10);
+    var clutchAdj = cpm == null ? 0 : clampNum((cpm - CLUTCH_BASE) * 0.15, -0.08, 0.08);
+    var multiAdj = multi == null ? 0 : clampNum((multi - MULTI_BASE) * 0.015, -0.06, 0.06);
+    openAdj = Math.round(openAdj * 1000) / 1000; clutchAdj = Math.round(clutchAdj * 1000) / 1000; multiAdj = Math.round(multiAdj * 1000) / 1000;
+    var bonus = Math.round((openAdj + clutchAdj + multiAdj) * 1000) / 1000;
+    var rawFinal = base + bonus;
+    var mMatch = extra.matches != null && extra.matches !== '' && isFinite(Number(extra.matches)) ? Number(extra.matches) : null;
+    var conf = (mMatch != null && mMatch > 0 && mMatch < FULL_MATCHES) ? mMatch / FULL_MATCHES : 1;
+    var finalR = 1 + (rawFinal - 1) * conf;
+    return { base: base, openAdj: openAdj, clutchAdj: clutchAdj, multiAdj: multiAdj, bonus: bonus, rawFinal: rawFinal, conf: conf, smallSample: conf < 1,
+      final: finalR, fkr: fkr, clutchPerMatch: cpm, multi: multi };
   }
   function compositeOf(avgRaw, extra) {
     var d = ratingPartsOf(avgRaw, extra);
@@ -943,6 +966,10 @@
     list.forEach(function (q) { var sg = seasonBucketOf(q).key + '#' + rawSig(q.raw); if (!seen[sg]) { seen[sg] = 1; out.push(q); } });
     return out;
   }
+  function metricValueOf(r, metric) {
+    if (metric === 'comp') return r.comp;
+    return r.mv ? r.mv[metric] : null;
+  }
   function boardSeasons() {
     var map = {}, order = [];
     allProfiles().forEach(function (p) {
@@ -951,9 +978,10 @@
       if (!map[b.key]) { map[b.key] = { key: b.key, label: b.label, rank: b.rank }; order.push(map[b.key]); }
     });
     order.sort(function (a, b) { return b.rank - a.rank; });
-    return order.filter(function (s) { return boardOf(s.key).length > 0; });
+    return order.filter(function (s) { return allBoardRows(s.key).length > 0; });
   }
-  function boardOf(seasonKey) {
+  // 把同赛季同名档案合并成一行（含综合分与各分项榜数据）；不因综合分为空而丢弃，方便单项榜使用
+  function allBoardRows(seasonKey) {
     var map = {}, order = [];
     allProfiles().forEach(function (p) {
       if (!p) return;
@@ -974,24 +1002,40 @@
         list.forEach(function (q) { var v = q.raw ? q.raw[a.key] : null; if (v != null && isFinite(Number(v))) { s += Number(v); n++; } });
         if (n) avg[a.key] = Math.round(s / n * 100) / 100;
       });
-      // RWS 不算进六维综合分，但作为第 7 项数据一起汇总展示
+      // RWS 只展示不计分
       var rs = 0, rn = 0;
       list.forEach(function (q) { var v = q.raw ? q.raw.rws : null; if (v != null && isFinite(Number(v))) { rs += Number(v); rn++; } });
       avg.rws = rn ? Math.round(rs / rn * 100) / 100 : null;
-      // 首杀 / 残局：首杀率优先取平均 raw.fkr，没有就用 首杀数合计 ÷（场次合计×21）；残局按 残局数合计 ÷ 场次合计
-      var fka = 0, fkn = 0, fkSum = 0, fkM = 0, cSum = 0, cM = 0;
+      // 首杀 / 残局 / 多杀 / 狙杀 / 击杀 汇总
+      var fka = 0, fkn = 0, cSum = 0, cM = 0, muA = 0, muN = 0;
+      var fkSum = 0, fkM = 0, awpSum = 0, awpM = 0, kSum = 0, kM = 0, matches = 0, hasM = false;
       list.forEach(function (q) {
+        var exq = extOf(q);
         if (q.raw && q.raw.fkr != null && q.raw.fkr !== '' && isFinite(Number(q.raw.fkr))) { fka += Number(q.raw.fkr); fkn++; }
-        var exq = extOf(q), mq = q.matches != null && isFinite(Number(q.matches)) ? Number(q.matches) : 0;
-        if (exq.firstKill != null && mq > 0 && isFinite(Number(exq.firstKill))) { fkSum += Number(exq.firstKill); fkM += mq; }
-        if (exq.clutch != null && mq > 0 && isFinite(Number(exq.clutch))) { cSum += Number(exq.clutch); cM += mq; }
+        if (q.raw && q.raw.multi != null && q.raw.multi !== '' && isFinite(Number(q.raw.multi))) { muA += Number(q.raw.multi); muN++; }
+        if (q.matches != null && isFinite(Number(q.matches))) { matches += Number(q.matches); hasM = true; }
+        var mq = q.matches != null && isFinite(Number(q.matches)) && Number(q.matches) > 0 ? Number(q.matches) : 0;
+        if (mq > 0) {
+          if (exq.firstKill != null && isFinite(Number(exq.firstKill))) { fkSum += Number(exq.firstKill); fkM += mq; }
+          if (exq.clutch != null && isFinite(Number(exq.clutch))) { cSum += Number(exq.clutch); cM += mq; }
+          if (exq.awp != null && isFinite(Number(exq.awp))) { awpSum += Number(exq.awp); awpM += mq; }
+          if (exq.avgKill != null && isFinite(Number(exq.avgKill))) { kSum += Number(exq.avgKill) * mq; kM += mq; }
+        }
       });
       var gFkr = fkn ? fka / fkn : (fkM > 0 ? fkSum / (fkM * ROUNDS_PER_MATCH) * 100 : null);
       var gCpm = cM > 0 ? cSum / cM : null;
-      var comp = compositeOf(avg, { fkr: gFkr, clutchPerMatch: gCpm });
-      if (comp == null) return;
-      var matches = 0, hasM = false;
-      list.forEach(function (q) { if (q.matches != null && isFinite(Number(q.matches))) { matches += Number(q.matches); hasM = true; } });
+      var gMulti = muN ? Math.round(muA / muN * 100) / 100 : null;
+      var comp = compositeOf(avg, { fkr: gFkr, clutchPerMatch: gCpm, multi: gMulti, matches: hasM ? matches : null });
+      var mv = {
+        fkrAvg: fkM > 0 ? Math.round(fkSum / fkM * 100) / 100 : null,
+        fkrTotal: fkM > 0 ? fkSum : null,
+        clutchTotal: cM > 0 ? cSum : null,
+        clutchAvg: cM > 0 ? Math.round(cSum / cM * 100) / 100 : null,
+        awpTotal: awpM > 0 ? awpSum : null,
+        awpAvg: awpM > 0 ? Math.round(awpSum / awpM * 100) / 100 : null,
+        killTotal: kM > 0 ? Math.round(kSum) : null,
+        killAvg: kM > 0 ? Math.round(kSum / kM * 10) / 10 : null
+      };
       var rep = list.slice().sort(function (a, b) { return String(b.updated || '').localeCompare(String(a.updated || '')); })[0];
       var bk = seasonBucketOf(rep);
       // 总排名里标出这个人打过哪些赛季
@@ -999,19 +1043,51 @@
       list.forEach(function (q) { var b2 = seasonBucketOf(q); if (!seenS[b2.key]) { seenS[b2.key] = 1; seasons.push({ key: b2.key, label: b2.label, rank: b2.rank }); } });
       seasons.sort(function (a, b) { return b.rank - a.rank; });
       rows.push({
-        name: g.name, comp: comp, avg: avg, matches: hasM ? matches : null, rep: rep,
+        name: g.name, comp: comp, avg: avg, mv: mv, matches: hasM ? matches : null, rep: rep,
         seasonKey: bk.key, seasonLabel: bk.label, seasons: seasons,
         demo: list.every(function (q) { return q.demo; }),
         server: list.some(function (q) { return q.server; }),
         count: list.length
       });
     });
-    rows.sort(function (a, b) { return b.comp - a.comp || (b.matches || 0) - (a.matches || 0); });
     return rows;
   }
+  // 按指标出榜（综合榜只保留综合分有效的行；单项榜只保留该项有数据的行），数值高的在前，同分场次多在前
+  function boardRowsOf(seasonKey, metric) {
+    metric = metric || 'comp';
+    var rows = allBoardRows(seasonKey).filter(function (r) { return metricValueOf(r, metric) != null; });
+    rows.sort(function (a, b) { return metricValueOf(b, metric) - metricValueOf(a, metric) || (b.matches || 0) - (a.matches || 0); });
+    return rows;
+  }
+  function boardOf(seasonKey) { return boardRowsOf(seasonKey, 'comp'); }
+  function metricDesc(metric) {
+    if (metric === 'fkrAvg') return '场均首杀 = 首杀数合计 ÷ 场次合计（按场均排，越高越好）';
+    if (metric === 'clutchTotal') return '残局榜 = 残局总数合计（按总数排，小字为场均残局）';
+    if (metric === 'awpTotal') return '狙杀榜 = 狙杀总数合计（按总数排，小字为场均狙杀）';
+    if (metric === 'killTotal') return '击杀榜 = 总击杀数合计 = 场均击杀 × 场次（按总数排，小字为场均击杀）';
+    return '综合分 = HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权）+ 首杀（±0.10）/ 残局（±0.08）/ 多杀（±0.06）修正，不足 20 场按场次比例向 50 分收缩 · Rating 轴不重复计分，核心五项缺一不进榜 · RWS 只展示不计分';
+  }
+  function metricBigSmall(r, metric) {
+    var mv = r.mv || {};
+    if (metric === 'fkrAvg') return { big: mv.fkrAvg.toFixed(2), small: '场均首杀' };
+    if (metric === 'clutchTotal') return { big: String(mv.clutchTotal), small: '残局总数' };
+    if (metric === 'awpTotal') return { big: String(mv.awpTotal), small: '狙杀总数' };
+    if (metric === 'killTotal') return { big: String(mv.killTotal), small: '击杀总数' };
+    return { big: r.comp.toFixed(1), small: '综合' };
+  }
   function renderBoard() {
-    var box = $('boardList'), hint = $('boardHint'), tabs = $('boardTabs');
+    var box = $('boardList'), hint = $('boardHint'), tabs = $('boardTabs'), mTabs = $('boardMetrics');
     if (!box) return;
+    var metric = state.boardMetric || 'comp';
+    if (!BOARD_METRICS.some(function (m) { return m.key === metric; })) metric = 'comp';
+    if (mTabs) {
+      mTabs.innerHTML = BOARD_METRICS.map(function (m) {
+        return '<button class="btab mtab' + (m.key === metric ? ' on' : '') + '" type="button" data-metric="' + m.key + '">' + esc(m.label) + '</button>';
+      }).join('');
+      Array.prototype.forEach.call(mTabs.querySelectorAll('.mtab'), function (el) {
+        el.addEventListener('click', function () { state.boardMetric = el.getAttribute('data-metric'); renderBoard(); });
+      });
+    }
     var seasons = boardSeasons();
     var tabList = (seasons.length ? [{ key: '__all__', label: '总排名', rank: 99999 }] : []).concat(seasons);
     var actP = getProfile(state.activeId);
@@ -1029,17 +1105,22 @@
       });
     }
     var isAll = cur === '__all__';
-    var rows = cur ? boardOf(cur) : [];
+    var rows = cur ? boardRowsOf(cur, metric) : [];
     var curLabel = isAll ? '总排名' : (tabList.filter(function (s) { return s.key === cur; })[0] || tabList[0] || { label: '' }).label;
+    var mLabel = (BOARD_METRICS.filter(function (m) { return m.key === metric; })[0] || BOARD_METRICS[0]).label;
     var myRank = 0;
     if (actP) {
       var an = String(actP.name || '').trim().toLowerCase();
       rows.forEach(function (r, i) { if (actKey === r.seasonKey && an === String(r.name || '').trim().toLowerCase() && !myRank) myRank = i + 1; });
     }
     if (hint) hint.textContent = rows.length
-      ? (curLabel + (isAll ? '（全部赛季拉通，每人每赛季单独排名）' : ' 赛季榜') + ' · ' + rows.length + ' 条上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · 综合分 = HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权）+ 首杀/残局修正（首杀率基准 10%、残局基准 0.35/场；1.00 → 50 分）· Rating 轴不重复计分，核心五项缺一不进榜 · ' + (isAll ? '不跨赛季综合，每个赛季各占一行；同赛季重复照片/相同数据只算一条' : '按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数') + ' · RWS 仅展示不计分 · 只保留 2026 赛季数据')
+      ? (curLabel + (isAll ? '（全部赛季拉通，每人每赛季单独排名）' : ' 赛季榜') + ' · ' + mLabel + ' · ' + rows.length + ' 条上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · ' + metricDesc(metric) + ' · ' + (isAll ? '不跨赛季综合，每个赛季各占一行；同赛季重复照片/相同数据只算一条' : '按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数') + ' · 只保留 2026 赛季数据')
       : '';
-    if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">这里还没有能上榜的 2026 档案（综合分需要 KPR / 存活率 / ADR / KAST / IMPACT 五项齐全才进榜）</div>'; return; }
+    if (!rows.length) {
+      var emptyTxt = metric === 'comp' ? '这里还没有能上榜的 2026 档案（综合分需要 KPR / 存活率 / ADR / KAST / IMPACT 五项齐全才进榜）'
+        : '这个赛季还没有「' + mLabel + '」数据（' + (metric === 'fkrAvg' ? '需要截图里的首杀数和场次' : metric === 'killTotal' ? '需要场均击杀和场次' : metric === 'awpTotal' ? '需要截图里的狙杀数和场次' : '需要截图里的残局数和场次') + '，重新识别 5E 截图或手动补填即可）';
+      box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">' + esc(emptyTxt) + '</div>'; return;
+    }
     var actName = actP ? String(actP.name || '').trim().toLowerCase() : '';
     box.innerHTML = rows.map(function (r, i) {
       var rk = i + 1;
@@ -1050,15 +1131,32 @@
       if (!r.demo && !r.server) tags += '<span class="pi-tag tw">' + esc(r.rep.source || '本机') + '</span>';
       if (isAll) r.seasons.forEach(function (s) { tags += '<span class="pi-tag tseason">' + esc(s.label) + '</span>'; });
       if (r.count > 1) tags += '<span class="pi-tag">' + r.count + ' 条</span>';
-      var stats = AXES.map(function (a) {
-        var v = r.avg[a.key];
-        return '<span class="bstat"><small>' + esc(a.label) + '</small><b>' + (v == null ? '—' : fmtVal(a, v) + a.unit) + '</b></span>';
-      }).join('') + '<span class="bstat brws"><small>RWS</small><b>' + (r.avg.rws == null ? '—' : Number(r.avg.rws).toFixed(2)) + '</b></span>';
+      var stats;
+      if (metric === 'comp') {
+        stats = AXES.map(function (a) {
+          var v = r.avg[a.key];
+          return '<span class="bstat"><small>' + esc(a.label) + '</small><b>' + (v == null ? '—' : fmtVal(a, v) + a.unit) + '</b></span>';
+        }).join('') + '<span class="bstat brws"><small>RWS</small><b>' + (r.avg.rws == null ? '—' : Number(r.avg.rws).toFixed(2)) + '</b></span>';
+      } else {
+        var mv = r.mv || {};
+        var cells = [
+          ['首杀/场', mv.fkrAvg == null ? '—' : Number(mv.fkrAvg).toFixed(2)],
+          ['共首杀', mv.fkrTotal == null ? '—' : String(mv.fkrTotal)],
+          ['残局/场', mv.clutchAvg == null ? '—' : Number(mv.clutchAvg).toFixed(2)],
+          ['共残局', mv.clutchTotal == null ? '—' : String(mv.clutchTotal)],
+          ['狙杀/场', mv.awpAvg == null ? '—' : Number(mv.awpAvg).toFixed(2)],
+          ['共狙杀', mv.awpTotal == null ? '—' : String(mv.awpTotal)],
+          ['击杀/场', mv.killAvg == null ? '—' : Number(mv.killAvg).toFixed(1)],
+          ['共击杀', mv.killTotal == null ? '—' : String(mv.killTotal)]
+        ];
+        stats = cells.map(function (c) { return '<span class="bstat"><small>' + c[0] + '</small><b>' + c[1] + '</b></span>'; }).join('');
+      }
+      var bs = metricBigSmall(r, metric);
       var on = actName && actKey === r.seasonKey && actName === String(r.name || '').trim().toLowerCase();
       return '<button class="brow' + cls + (on ? ' on' : '') + '" type="button" data-id="' + esc(r.rep.id) + '">' +
         '<span class="brank">' + rk + '</span>' +
         '<span class="bwho"><span class="bn">' + esc(r.name) + '</span><span class="btags">' + tags + '</span></span>' +
-        '<span class="bscore"><b>' + r.comp.toFixed(1) + '</b><small>综合</small></span>' +
+        '<span class="bscore"><b>' + bs.big + '</b><small>' + esc(bs.small) + '</small></span>' +
         '<span class="bstats">' + stats + '</span>' +
         '</button>';
     }).join('');
@@ -1087,7 +1185,7 @@
     var bk = seasonBucketOf(p);
     var lines = [];
     lines.push('【CS 雷达】' + (p.name || '无名') + (season ? ' · ' + season : ''));
-    var pEx = { fkr: firstKillRateOf(p.raw || {}, extOf(p), p.matches), clutchPerMatch: clutchPerMatchOf(extOf(p), p.matches) };
+    var pEx = { fkr: firstKillRateOf(p.raw || {}, extOf(p), p.matches), clutchPerMatch: clutchPerMatchOf(extOf(p), p.matches), multi: p.raw ? p.raw.multi : null, matches: p.matches };
     var comp = compositeOf(p.raw || {}, pEx);
     var pRp = ratingPartsOf(p.raw || {}, pEx);
     var nk = String(p.name || '').trim().toLowerCase();
@@ -1097,8 +1195,9 @@
     allRows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === nk && r.seasonKey === bk.key) allRank = allRank || (i + 1); });
     var head = [];
     if (comp != null && pRp) {
-      var adjTxt = pRp.bonus ? '，首杀/残局修正 ' + (pRp.bonus > 0 ? '+' : '') + pRp.bonus.toFixed(2) : '';
-      head.push('综合 ' + comp.toFixed(1) + ' 分（HLTV 2.0 基础 ' + pRp.base.toFixed(2) + adjTxt + '）');
+      var adjTxt = pRp.bonus ? '，首杀/残局/多杀修正 ' + (pRp.bonus > 0 ? '+' : '') + pRp.bonus.toFixed(2) : '';
+      var smpTxt = pRp.smallSample ? '，场次不足 20 按 ' + Math.round(pRp.conf * 100) + '% 计入' : '';
+      head.push('综合 ' + comp.toFixed(1) + ' 分（HLTV 2.0 基础 ' + pRp.base.toFixed(2) + adjTxt + smpTxt + '）');
     }
     if (rank) head.push(bk.label + ' 赛季榜第 ' + rank + ' 名');
     if (allRank) head.push('总排名第 ' + allRank + ' 名');
@@ -1114,6 +1213,15 @@
     if (p.raw && p.raw.hs != null) extra.push('爆头率 ' + Number(p.raw.hs).toFixed(1) + '%');
     if (p.raw && p.raw.kd != null) extra.push('K/D ' + Number(p.raw.kd).toFixed(2));
     if (extra.length) lines.push(extra.join(' · '));
+    var exP = extOf(p), mP = p.matches > 0 ? Number(p.matches) : 0;
+    if (mP > 0) {
+      var sp = [];
+      if (exP.firstKill != null) sp.push('场均首杀 ' + (Number(exP.firstKill) / mP).toFixed(2) + '（共 ' + exP.firstKill + '）');
+      if (exP.clutch != null) sp.push('残局 ' + exP.clutch + '（' + (Number(exP.clutch) / mP).toFixed(2) + '/场）');
+      if (exP.awp != null) sp.push('狙杀 ' + exP.awp + '（' + (Number(exP.awp) / mP).toFixed(2) + '/场）');
+      if (exP.avgKill != null) sp.push('场均击杀 ' + Number(exP.avgKill).toFixed(1) + '（共 ' + Math.round(Number(exP.avgKill) * mP) + '）');
+      if (sp.length) lines.push(sp.join(' · '));
+    }
     lines.push('https://' + REPO.split('/')[0].toLowerCase() + '.github.io/' + REPO.split('/')[1] + '/');
     return lines.join('\n');
   }
@@ -2080,5 +2188,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, hltvRatingOf: hltvRatingOf, ratingPartsOf: ratingPartsOf, purgeNon2026: purgeNon2026, is2026: is2026, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
+  window.CSRadar = { AXES: AXES, hltvRatingOf: hltvRatingOf, ratingPartsOf: ratingPartsOf, purgeNon2026: purgeNon2026, is2026: is2026, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, boardRowsOf: boardRowsOf, allBoardRows: allBoardRows, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
 })();
