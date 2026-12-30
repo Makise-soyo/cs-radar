@@ -1,0 +1,38 @@
+[
+ {
+  "name": "示例 · 阿伟",
+  "source": "5E",
+  "demo": true,
+  "note": "示例数据，仅演示版式",
+  "updated": "2026-12-30T08:00:00Z",
+  "matches": 24,
+  "wins": 13,
+  "winRate": 54.2,
+  "elo": { "level": "A+", "value": 2140 },
+  "raw": { "adr": 82.4, "hs": 46.1, "rating": 1.08, "kd": 1.12, "apr": 0.17, "rws": 9.8, "kast": 70.4, "fkr": 12.6 },
+  "recent": [
+   { "t": 1798549200, "map": "Mirage", "win": true, "rating": 1.24, "adr": 92.4, "hs": 52.0, "kill": 22, "death": 15 },
+   { "t": 1798538400, "map": "Inferno", "win": false, "rating": 0.88, "adr": 70.2, "hs": 44.0, "kill": 14, "death": 18 },
+   { "t": 1798524000, "map": "Nuke", "win": true, "rating": 1.15, "adr": 85.0, "hs": 48.0, "kill": 19, "death": 12 },
+   { "t": 1798512000, "map": "Ancient", "win": true, "rating": 1.31, "adr": 96.1, "hs": 50.0, "kill": 24, "death": 14 },
+   { "t": 1798498800, "map": "Anubis", "win": false, "rating": 0.91, "adr": 74.6, "hs": 41.7, "kill": 15, "death": 17 },
+   { "t": 1798412400, "map": "Dust2", "win": true, "rating": 1.09, "adr": 83.2, "hs": 45.5, "kill": 18, "death": 13 }
+  ]
+ },
+ {
+  "name": "示例 · 小美",
+  "source": "完美",
+  "demo": true,
+  "note": "示例数据，仅演示对比",
+  "updated": "2026-12-30T08:00:00Z",
+  "matches": 18,
+  "wins": 9,
+  "winRate": 50.0,
+  "elo": { "level": "B+", "value": 1780 },
+  "raw": { "adr": 74.6, "hs": 38.5, "rating": 0.97, "kd": 0.95, "apr": 0.21, "rws": 10.6, "kast": 68.2, "fkr": 9.8 },
+  "recent": [
+   { "t": 1798549200, "map": "Inferno", "win": true, "rating": 1.06, "adr": 78.9, "hs": 40.0, "kill": 17, "death": 12 },
+   { "t": 1798524000, "map": "Mirage", "win": false, "rating": 0.82, "adr": 64.0, "hs": 35.0, "kill": 11, "death": 16 }
+  ]
+ }
+]
