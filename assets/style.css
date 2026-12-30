@@ -193,6 +193,15 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);background:#1b232d;border:1px solid var(--line2);color:var(--txt);padding:9px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.22s;z-index:99;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 
+/* 数据图卡片（仿选手数据图：16:9） */
+.datacard .card-head{flex-wrap:wrap;gap:8px}
+.dc-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dc-scroll{width:100%}
+.dc-wrap{width:100%;border-radius:12px;overflow:hidden;background:#120809;border:1px solid rgba(255,210,122,.16);box-shadow:0 14px 40px rgba(0,0,0,.35)}
+.dc-wrap svg{display:block;width:100%;height:auto}
+.dc-wrap .radar-empty{padding:60px 10px;text-align:center;color:var(--muted);font-size:14px}
+.dc-hint{display:none;font-size:12px;color:var(--dim);text-align:center;margin-top:8px}
+
 /* 响应式 */
 @media (max-width:900px){
   .layout{grid-template-columns:minmax(0,1fr)}
@@ -211,6 +220,10 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
   .head-card h1{font-size:21px}
   .hc-right{width:100%;justify-content:space-between}
   .radar-wrap{min-height:250px}
+  .dc-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .dc-wrap{min-width:660px}
+  .dc-hint{display:block}
+  .datacard .card-head h2{flex:1}
   .rrow{grid-template-columns:30px minmax(0,1fr) repeat(2,minmax(48px,auto))}
   .rrow .rstat:nth-child(n+5){display:none}
   .frow.two,.frow.three{grid-template-columns:repeat(2,minmax(0,1fr))}

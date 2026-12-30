@@ -13,7 +13,7 @@
     { key: 'rating', label: '效率', sub: 'Rating',    min: 0.50, max: 1.50, dec: 2, unit: '' },
     { key: 'kd',     label: '拼枪', sub: 'K/D',       min: 0.40, max: 1.60, dec: 2, unit: '' },
     { key: 'apr',    label: '团队', sub: '助攻/回合', min: 0.05, max: 0.30, dec: 2, unit: '' },
-    { key: 'rws',    label: '关键', sub: 'RWS',       min: 3,    max: 15,   dec: 1, unit: '' }
+    { key: 'rws',    label: '关键', sub: 'RWS',       min: 3,    max: 15,   dec: 2, unit: '' }
   ];
 
   var state = {
@@ -24,7 +24,8 @@
     compareId: null,
     ocrWorker: null,
     ocrBusy: false,
-    ocrParsed: null
+    ocrParsed: null,
+    photos: {}      // id -> dataURL（本机照片，不上传）
   };
 
   // ---------- 小工具 ----------
@@ -67,7 +68,8 @@
       updated: p.updated || '', matches: num(p.matches), wins: num(p.wins),
       winRate: num(p.winRate != null ? p.winRate : raw.winRate),
       note: p.note || '', raw: {}, recent: Array.isArray(p.recent) ? p.recent : [],
-      elo: p.elo || null, demo: !!p.demo
+      elo: p.elo || null, demo: !!p.demo,
+      ext: (p.ext && typeof p.ext === 'object') ? p.ext : {}   // 附加数据：KPR / IMPACT / 排名 / 角色定位 等
     };
     ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr'].forEach(function (k) { out.raw[k] = num(raw[k]); });
     if (extra) Object.keys(extra).forEach(function (k) { out[k] = extra[k]; });
@@ -96,7 +98,7 @@
       state.server = [];
       return fetch('data/demo.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (p) {
         var arr = Array.isArray(p) ? p : (p ? [p] : []);
-        state.demo = arr.map(function (it, i) { return normalizeProfile(it, 'demo:' + i, { demo: true }); }).filter(Boolean);
+        state.demo = arr.map(function (it, i) { return normalizeProfile(it, 'demo:' + i, { demo: it.demo !== false, server: false }); }).filter(Boolean);
       }).catch(function () { state.demo = []; });
     }));
     return Promise.all(jobs);
@@ -162,6 +164,7 @@
     var wr = p.winRate != null ? p.winRate : (p.wins != null && p.matches ? Math.round(p.wins / p.matches * 1000) / 10 : null);
     if (wr != null) meta.push('胜率 <b class="mnum">' + Number(wr).toFixed(1) + '%</b>');
     if (p.elo && (p.elo.level || p.elo.value != null)) meta.push('段位 <b>' + esc((p.elo.level || '') + (p.elo.value != null ? ' · ' + p.elo.value : '')) + '</b>');
+    if (p.ext && p.ext.rank) meta.push('排名 <b class="mnum">' + esc(p.ext.rank) + '</b>');
     if (p.note) meta.push('<span>' + esc(p.note) + '</span>');
     if (p.updated) meta.push('<span class="dim">更新 ' + esc(fmtDate(p.updated)) + '</span>');
     if (p.demo) meta = ['<span style="color:#ffb98c">示例数据，仅演示版式；在 players.json 填 5E uuid 后这里会变成你的真实数据</span>'];
@@ -175,131 +178,227 @@
     return (d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes());
   }
 
-  // ---------- 雷达图 ----------
-  var GEO = { w: 620, h: 520, cx: 310, cy: 258, R: 148 };
-  var lastScores = { p: null, c: null };
-  var animId = 0;
+  // ---------- 数据图卡片（16:9，仿「选手数据图」形式：左雷达环绕数值 + 右 ID/排名） ----------
+  var DC = { w: 1600, h: 900 };
+  var F_SANS = "'Noto Sans SC','Noto Sans CJK SC','PingFang SC','Microsoft YaHei',sans-serif";
+  var F_MONO = "'DejaVu Sans Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace";
 
-  function axisAngle(i) { return -Math.PI / 2 + i * Math.PI / 3; }
-  function polar(cx, cy, r, ang) { return [cx + Math.cos(ang) * r, cy + Math.sin(ang) * r]; }
-
+  function extOf(p) { return (p && p.ext && typeof p.ext === 'object') ? p.ext : {}; }
+  function nfmt(v, d) { return (v == null || !isFinite(Number(v))) ? '—' : Number(v).toFixed(d); }
+  function estW(str, size) {
+    var w = 0; str = String(str == null ? '' : str);
+    for (var i = 0; i < str.length; i++) { var c = str.charCodeAt(i); w += c > 255 ? 1.0 : (c === 46 || c === 32 || c === 47 ? 0.34 : 0.6); }
+    return w * size;
+  }
+  function fitFont(str, maxW, size, min) { var w = estW(str, size); if (w > maxW) size = Math.max(min, Math.floor(size * maxW / w)); return size; }
+  function hexPts(cx, cy, r, n) {
+    var a = []; n = n || 6;
+    for (var i = 0; i < n; i++) { var t = -Math.PI / 2 + i * Math.PI * 2 / n; a.push((cx + Math.cos(t) * r).toFixed(1) + ',' + (cy + Math.sin(t) * r).toFixed(1)); }
+    return a.join(' ');
+  }
+  function scorePoly(scs, cx, cy, R) {
+    var pts = [];
+    for (var i = 0; i < 6; i++) { if (scs[i] == null) continue; var t = -Math.PI / 2 + i * Math.PI / 3; pts.push((cx + Math.cos(t) * scs[i] * R).toFixed(1) + ',' + (cy + Math.sin(t) * scs[i] * R).toFixed(1)); }
+    return pts.join(' ');
+  }
   function scoresOf(p) {
     return AXES.map(function (a) { return p ? score(a, p.raw[a.key]) : null; });
   }
 
-  function renderRadar() {
-    var wrap = $('radarWrap');
+  function buildDataCardSvg(p, c) {
+    var W = DC.w, H = DC.h, s = [];
+    var ex = extOf(p), cx = 432, cy = 452, R = 178;
+    var sc = scoresOf(p), sc2 = c ? scoresOf(c) : null;
+    var valid = sc.filter(function (x) { return x != null; }).length;
+    var nm = p.name || '无名';
+    var season = ex.season || p.note || '';
+    var grade = ex.grade || (p.elo && p.elo.level) || '';
+    var photo = state.photos && state.photos[p.id];
+
+    s.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="' + F_SANS + '">');
+    s.push('<defs>' +
+      '<linearGradient id="dcBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#251114"/><stop offset=".48" stop-color="#150a0c"/><stop offset="1" stop-color="#080405"/></linearGradient>' +
+      '<radialGradient id="dcRed" cx="78%" cy="36%" r="64%"><stop offset="0" stop-color="#8a2027" stop-opacity=".8"/><stop offset=".55" stop-color="#431116" stop-opacity=".42"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>' +
+      '<radialGradient id="dcGold" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffb347" stop-opacity=".22"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>' +
+      '<linearGradient id="dcGoldTxt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c9"/><stop offset=".52" stop-color="#ffd06a"/><stop offset="1" stop-color="#d2841f"/></linearGradient>' +
+      '<linearGradient id="dcPoly" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe1a0" stop-opacity=".68"/><stop offset="1" stop-color="#ff9b3a" stop-opacity=".30"/></linearGradient>' +
+      '<linearGradient id="dcPolyC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8df0ec" stop-opacity=".40"/><stop offset="1" stop-color="#3fd4d0" stop-opacity=".12"/></linearGradient>' +
+      '<linearGradient id="dcBeam" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a" stop-opacity="0"/><stop offset=".5" stop-color="#ffd27a" stop-opacity=".15"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></linearGradient>' +
+      '<linearGradient id="dcBadge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb95e"/><stop offset=".5" stop-color="#e2492e"/><stop offset="1" stop-color="#8c1318"/></linearGradient>' +
+      '<linearGradient id="dcBadgeIn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a1114" stop-opacity=".25"/><stop offset="1" stop-color="#1a0709" stop-opacity=".72"/></linearGradient>' +
+      '<linearGradient id="dcFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#150a0c" stop-opacity="0"/><stop offset="1" stop-color="#150a0c" stop-opacity=".95"/></linearGradient>' +
+      '<linearGradient id="dcGreenBar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4fd98a"/><stop offset="1" stop-color="#9cf5b9"/></linearGradient>' +
+      '<linearGradient id="dcRedBar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff8a95"/><stop offset="1" stop-color="#ff4158"/></linearGradient>' +
+      '<filter id="dcGlow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
+      '<clipPath id="dcPhoto"><rect x="1010" y="252" width="480" height="336" rx="20"/></clipPath>' +
+      '</defs>');
+
+    // 背景
+    s.push('<rect width="' + W + '" height="' + H + '" fill="url(#dcBg)"/>');
+    s.push('<rect width="' + W + '" height="' + H + '" fill="url(#dcRed)"/>');
+    s.push('<polygon points="930,0 1010,0 1420,900 1250,900" fill="url(#dcBeam)"/>');
+    s.push('<polygon points="1090,0 1112,0 1560,900 1470,900" fill="url(#dcBeam)" opacity=".7"/>');
+    s.push('<polygon points="0,660 0,742 380,900 560,900" fill="url(#dcBeam)" opacity=".28"/>');
+    var ghost = (String(season).match(/\d{4}/) || ['CS2'])[0];
+    s.push('<text x="26" y="892" font-size="252" font-weight="900" font-style="italic" fill="rgba(255,255,255,.028)" letter-spacing="4">' + esc(ghost) + '</text>');
+    s.push('<text x="1576" y="128" text-anchor="end" font-size="112" font-weight="900" font-style="italic" fill="rgba(255,255,255,.03)">CS2</text>');
+
+    // 顶部条
+    s.push('<text x="48" y="52" font-size="24" font-weight="800" fill="#f0d2b4" letter-spacing="2">CS2 数据图</text>');
+    s.push('<text x="1552" y="52" text-anchor="end" font-size="19" fill="rgba(255,255,255,.36)" letter-spacing="1">CS 雷达 · makise-soyo.github.io/cs-radar</text>');
+    s.push('<line x1="48" y1="72" x2="1552" y2="72" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>');
+    if (c) s.push('<text x="48" y="104" font-size="20" fill="#e4c4ad"><tspan fill="#ffb265">■</tspan> ' + esc(p.name) + '<tspan fill="#3fd4d0" dx="16">■</tspan> ' + esc(c.name) + '（对比）</text>');
+
+    // 左侧：雷达
+    s.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + (R + 52) + '" fill="url(#dcGold)"/>');
+    s.push('<text x="' + cx + '" y="' + (cy + 30) + '" text-anchor="middle" font-size="104" font-weight="900" font-style="italic" fill="rgba(255,255,255,.035)" letter-spacing="6">CS2</text>');
+    for (var lv = 1; lv <= 5; lv++) {
+      s.push('<polygon points="' + hexPts(cx, cy, R * lv / 5) + '" fill="' + (lv === 5 ? 'rgba(255,255,255,.022)' : 'none') + '" stroke="rgba(255,255,255,' + (lv === 5 ? '.34' : '.10') + ')" stroke-width="' + (lv === 5 ? 2 : 1.2) + '"/>');
+    }
+    for (var sp = 0; sp < 6; sp++) {
+      var ea = -Math.PI / 2 + sp * Math.PI / 3;
+      s.push('<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(ea) * R).toFixed(1) + '" y2="' + (cy + Math.sin(ea) * R).toFixed(1) + '" stroke="rgba(255,255,255,.11)" stroke-width="1.2"/>');
+    }
+    if (valid >= 3) {
+      s.push('<polygon points="' + scorePoly(sc, cx, cy, R) + '" fill="url(#dcPoly)" stroke="#ffd684" stroke-width="5" stroke-linejoin="round" filter="url(#dcGlow)"/>');
+      if (sc2) s.push('<polygon points="' + scorePoly(sc2, cx, cy, R) + '" fill="url(#dcPolyC)" stroke="#3fd4d0" stroke-width="4" stroke-linejoin="round" stroke-dasharray="10 6"/>');
+      for (var d = 0; d < 6; d++) {
+        if (sc[d] == null) continue;
+        var td = -Math.PI / 2 + d * Math.PI / 3;
+        s.push('<circle cx="' + (cx + Math.cos(td) * sc[d] * R).toFixed(1) + '" cy="' + (cy + Math.sin(td) * sc[d] * R).toFixed(1) + '" r="7" fill="#fff6de" stroke="#ff9a3d" stroke-width="3"/>');
+      }
+    } else {
+      s.push('<text x="' + cx + '" y="' + (cy + 8) + '" text-anchor="middle" font-size="26" fill="#c9a08e">六维里至少填 3 项才能成图</text>');
+    }
+
+    // 六维环绕数值
+    var LBL = [
+      { x: cx,  y: 208, a: 'middle' },
+      { x: 692, y: 314, a: 'start' },
+      { x: 692, y: 646, a: 'start' },
+      { x: cx,  y: 712, a: 'middle' },
+      { x: 196, y: 646, a: 'end' },
+      { x: 196, y: 314, a: 'end' }
+    ];
+    for (var m = 0; m < 6; m++) {
+      var A = AXES[m], L = LBL[m], v = p.raw[A.key];
+      var vt = v == null ? '—' : (fmtVal(A, v) + A.unit);
+      var vsz = fitFont(vt, 190, 58, 34);
+      s.push('<text x="' + L.x + '" y="' + L.y + '" text-anchor="' + L.a + '" font-size="' + vsz + '" font-weight="900" font-style="italic" fill="#fff7e8" letter-spacing="-1">' + esc(vt) + '</text>');
+      s.push('<text x="' + L.x + '" y="' + (L.y + 30) + '" text-anchor="' + L.a + '" font-size="22" font-weight="600" fill="#cf9f86" letter-spacing="1">' + esc(A.label + ' · ' + String(A.sub).replace(/\s+%/, '%')) + '</text>');
+    }
+
+    // 角色徽章（左区右上）
+    var roleMain = ex.roleMain || 'PLAYER';
+    s.push('<text x="862" y="128" text-anchor="end" font-size="34" font-weight="900" font-style="italic" fill="#ffffff" letter-spacing="2">' + esc(roleMain) + '</text>');
+    if (ex.role) s.push('<text x="862" y="160" text-anchor="end" font-size="22" font-weight="700" fill="#e2b596" letter-spacing="1">' + esc(ex.role) + '</text>');
+
+    // 回合影响条（Round Swing 位）
+    if (ex.impact != null && isFinite(Number(ex.impact))) {
+      var imp = Number(ex.impact), bx0 = 222, bx1 = 642, bmid = (bx0 + bx1) / 2, by = 806;
+      s.push('<text x="' + cx + '" y="786" text-anchor="middle" font-size="24" font-weight="800" fill="#f5e2cf"><tspan fill="#ffd684">IMPACT</tspan> ' + imp.toFixed(2) + '<tspan fill="#a58b7f" font-weight="600" font-size="20" dx="6">（回合影响）</tspan></text>');
+      s.push('<rect x="' + bx0 + '" y="' + by + '" width="' + (bx1 - bx0) + '" height="8" rx="4" fill="rgba(255,255,255,.10)"/>');
+      s.push('<rect x="' + (bmid - 2) + '" y="' + (by - 5) + '" width="4" height="18" rx="2" fill="rgba(255,255,255,.55)"/>');
+      var delta = Math.max(-1, Math.min(1, (imp - 1) / 0.5));
+      if (delta >= 0) s.push('<rect x="' + bmid + '" y="' + by + '" width="' + ((bx1 - bmid) * delta).toFixed(1) + '" height="8" rx="4" fill="url(#dcGreenBar)"/>');
+      else s.push('<rect x="' + (bmid - (bmid - bx0) * -delta).toFixed(1) + '" y="' + by + '" width="' + ((bmid - bx0) * -delta).toFixed(1) + '" height="8" rx="4" fill="url(#dcRedBar)"/>');
+    }
+
+    // 分隔线
+    s.push('<line x1="900" y1="96" x2="900" y2="836" stroke="rgba(255,255,255,.10)" stroke-width="1.5"/>');
+
+    // 右侧：ID / 照片或段位徽章 / 排名
+    s.push('<circle cx="1250" cy="418" r="330" fill="url(#dcGold)" opacity=".85"/>');
+    s.push('<polygon points="' + hexPts(1250, 418, 268) + '" fill="none" stroke="rgba(255,210,122,.07)" stroke-width="26"/>');
+    var nsz = fitFont(nm, 560, 98, 44);
+    s.push('<text x="1250" y="190" text-anchor="middle" font-size="' + nsz + '" font-weight="900" font-style="italic" fill="#fff8ee" letter-spacing="1">' + esc(nm) + '</text>');
+    if (season) {
+      var ssz = fitFont(season, 560, 25, 18);
+      s.push('<text x="1250" y="228" text-anchor="middle" font-size="' + ssz + '" font-weight="700" fill="#e7b79a" letter-spacing="3">' + esc(season) + '</text>');
+    }
+    if (photo) {
+      s.push('<image href="' + photo + '" x="1010" y="252" width="480" height="336" preserveAspectRatio="xMidYMid slice" clip-path="url(#dcPhoto)"/>');
+      s.push('<rect x="1010" y="252" width="480" height="336" rx="20" fill="none" stroke="rgba(255,210,122,.55)" stroke-width="3"/>');
+      s.push('<rect x="1010" y="520" width="480" height="68" fill="url(#dcFade)"/>');
+    } else {
+      var ecy = 415, er = 142;
+      s.push('<polygon points="' + hexPts(1250, ecy, er + 16) + '" fill="none" stroke="rgba(255,210,122,.35)" stroke-width="3"/>');
+      s.push('<polygon points="' + hexPts(1250, ecy, er) + '" fill="url(#dcBadge)" stroke="#ffe0a3" stroke-width="4" stroke-linejoin="round"/>');
+      s.push('<polygon points="' + hexPts(1250, ecy, er - 26) + '" fill="url(#dcBadgeIn)" stroke="rgba(255,224,163,.45)" stroke-width="2"/>');
+      if (grade) {
+        var gtxt = String(grade).slice(0, 3);
+        var gsz = fitFont(gtxt, 180, 128, 58);
+        s.push('<text x="1250" y="' + (ecy + gsz * 0.14) + '" text-anchor="middle" font-size="' + gsz + '" font-weight="900" font-style="italic" fill="#fff8e6">' + esc(gtxt) + '</text>');
+        if (ex.gradeSub) s.push('<text x="1250" y="' + (ecy + 86) + '" text-anchor="middle" font-size="21" font-weight="700" fill="#ffe3b8" letter-spacing="3">' + esc(ex.gradeSub) + '</text>');
+      } else {
+        var ini = (nm || '?').trim().charAt(0).toUpperCase();
+        s.push('<text x="1250" y="' + (ecy + 44) + '" text-anchor="middle" font-size="128" font-weight="900" font-style="italic" fill="#fff8e6">' + esc(ini) + '</text>');
+      }
+    }
+    var wr = p.winRate != null ? p.winRate : (p.wins != null && p.matches ? Math.round(p.wins / p.matches * 1000) / 10 : null);
+    var rankTxt = ex.rank || (p.elo && p.elo.level) || '';
+    var subBits = [];
+    if (wr != null) subBits.push('胜率 ' + Number(wr).toFixed(1) + '%');
+    if (p.matches != null) subBits.push(p.matches + ' 场');
+    if (rankTxt) {
+      s.push('<text x="1250" y="616" text-anchor="middle" font-size="22" font-weight="600" fill="#c9a08e" letter-spacing="6">' + (ex.rank ? '排名' : '段位') + '</text>');
+      var rsz = fitFont(String(rankTxt), 480, 118, 56);
+      s.push('<text x="1250" y="' + (616 + rsz * 0.86) + '" text-anchor="middle" font-size="' + rsz + '" font-weight="900" font-style="italic" fill="url(#dcGoldTxt)" letter-spacing="2" stroke="#2a0d0f" stroke-width="3" paint-order="stroke">' + esc(rankTxt) + '</text>');
+      if (subBits.length) s.push('<text x="1250" y="774" text-anchor="middle" font-size="26" font-weight="700" fill="#f0d6c2" letter-spacing="2">' + esc(subBits.join('  ·  ')) + '</text>');
+    } else if (subBits.length) {
+      s.push('<text x="1250" y="690" text-anchor="middle" font-size="28" font-weight="700" fill="#f0d6c2" letter-spacing="2">' + esc(subBits.join('  ·  ')) + '</text>');
+    }
+
+    // 底部数据条
+    var items = [];
+    if (p.raw.kd != null) items.push(['K/D', nfmt(p.raw.kd, 2)]);
+    if (p.raw.hs != null) items.push(['爆头率', nfmt(p.raw.hs, 1) + '%']);
+    if (p.raw.kast != null) items.push(['KAST', nfmt(p.raw.kast, 1) + '%']);
+    if (ex.kpr != null) items.push(['KPR', nfmt(ex.kpr, 2)]);
+    if (ex.surviving != null) items.push(['存活率', Math.round(Number(ex.surviving) * 100) + '%']);
+    if (ex.avgKill != null && ex.avgDeath != null) items.push(['场均 杀/死/助', nfmt(ex.avgKill, 1) + '/' + nfmt(ex.avgDeath, 1) + (ex.avgAssist != null ? '/' + nfmt(ex.avgAssist, 1) : '')]);
+    if (ex.awp != null) items.push(['狙杀', ex.awp]);
+    if (ex.firstKill != null) items.push(['首杀', ex.firstKill]);
+    if (ex.clutch != null) items.push(['残局', ex.clutch]);
+    if (ex.mk3 != null) items.push(['多杀 3/4/5', ex.mk3 + '/' + (ex.mk4 != null ? ex.mk4 : 0) + '/' + (ex.mk5 != null ? ex.mk5 : 0)]);
+    if (items.length < 5) {
+      if (p.raw.fkr != null) items.push(['首杀率', nfmt(p.raw.fkr, 1) + '%']);
+      if (wr != null) items.push(['胜率', Number(wr).toFixed(1) + '%']);
+      if (p.matches != null) items.push(['场次', p.matches]);
+    }
+    if (items.length > 10) items = items.slice(0, 10);
+    s.push('<line x1="48" y1="838" x2="1552" y2="838" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>');
+    if (items.length) {
+      var rows = items.length > 5 ? 2 : 1;
+      var cols = Math.ceil(items.length / rows);
+      var slot = 1504 / cols;
+      for (var k = 0; k < items.length; k++) {
+        var rr = k % rows, cc = Math.floor(k / rows);
+        var fx = 48 + slot * (cc + 0.5);
+        var fy = rows === 2 ? (864 + rr * 26) : 884;
+        s.push('<text x="' + fx.toFixed(1) + '" y="' + fy + '" text-anchor="middle" font-size="23"><tspan fill="#c9a08e" font-size="19" font-weight="600">' + esc(items[k][0]) + ' </tspan><tspan fill="#fff3e2" font-weight="800" font-family="' + F_MONO + '">' + esc(items[k][1]) + '</tspan></text>');
+      }
+    }
+
+    s.push('</svg>');
+    return s.join('');
+  }
+
+  function renderDataCard() {
+    var wrap = $('dataCard');
+    if (!wrap) return;
     var p = getProfile(state.activeId);
     var c = getProfile(state.compareId);
     var legend = $('legend');
-    if (!p) { wrap.innerHTML = '<div class="radar-empty">还没有档案 · 点右上角「导入数据」</div>'; legend.innerHTML = ''; renderAxisGrid(null, null); return; }
-
-    var sp = scoresOf(p), sc = c ? scoresOf(c) : null;
-    var fromP = lastScores.p, fromC = lastScores.c;
-    var valid = sp.filter(function (x) { return x != null; }).length;
-    legend.innerHTML = '<span class="lg p"><i></i>' + esc(p.name) + '</span>' + (c ? '<span class="lg c"><i></i>' + esc(c.name) + '</span>' : '');
-
-    if (valid < 3) {
-      wrap.innerHTML = '<div class="radar-empty">六维里至少填 3 项才能成图（当前 ' + valid + ' 项）<br>点「导入数据」补齐 ADR / 爆头率 / Rating 等</div>';
-      renderAxisGrid(p, c); return;
+    if (!p) {
+      wrap.innerHTML = '<div class="radar-empty">还没有档案 · 点右上角「导入数据」</div>';
+      if (legend) legend.innerHTML = '';
+      renderAxisGrid(null, null);
+      return;
     }
-
-    if (!wrap.querySelector('svg') || wrap.getAttribute('data-sig') !== makeSig(p, c)) {
-      wrap.innerHTML = buildRadarSvg(p, c);
-      wrap.setAttribute('data-sig', makeSig(p, c));
-    }
-    var svg = wrap.querySelector('svg');
-    var polyP = svg.querySelector('.rpoly.p'), polyC = svg.querySelector('.rpoly.c');
-    var dotsP = svg.querySelectorAll('.rdot.p'), dotsC = svg.querySelectorAll('.rdot.c');
-    var t0 = performance.now(), dur = 380;
-    if (!fromP || fromP.length !== 6) fromP = sp;
-    if (sc && (!fromC || fromC.length !== 6)) fromC = sc;
-    animId++;
-    var myAnim = animId;
-    function frame(now) {
-      if (myAnim !== animId) return;
-      var t = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - t, 3);
-      setPoly(polyP, mix(fromP, sp, e)); setDots(dotsP, mix(fromP, sp, e));
-      if (sc && polyC) { setPoly(polyC, mix(fromC || sc, sc, e)); setDots(dotsC, mix(fromC || sc, sc, e)); }
-      if (t < 1) requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
-    lastScores = { p: sp, c: sc };
+    if (legend) legend.innerHTML = '<span class="lg p"><i></i>' + esc(p.name) + '</span>' + (c ? '<span class="lg c"><i></i>' + esc(c.name) + '</span>' : '');
+    wrap.innerHTML = buildDataCardSvg(p, c);
     renderAxisGrid(p, c);
-  }
-
-  function makeSig(p, c) { return [p.id, c ? c.id : '', p.name, c ? c.name : '', JSON.stringify(p.raw), c ? JSON.stringify(c.raw) : ''].join('|'); }
-  function mix(a, b, e) {
-    return b.map(function (v, i) { var av = a ? a[i] : null; if (av == null) av = v; if (v == null) return null; return av + (v - av) * e; });
-  }
-  function polyPoints(arr, R) {
-    var pts = [];
-    for (var i = 0; i < arr.length; i++) { if (arr[i] == null) continue; var q = polar(GEO.cx, GEO.cy, arr[i] * R, axisAngle(i)); pts.push(q[0].toFixed(1) + ',' + q[1].toFixed(1)); }
-    return pts.join(' ');
-  }
-  function setPoly(el, arr) { if (el) el.setAttribute('points', polyPoints(arr, GEO.R)); }
-  function setDots(list, arr) {
-    if (!list) return;
-    Array.prototype.forEach.call(list, function (el) {
-      var i = +el.getAttribute('data-i'), v = arr[i];
-      if (v == null) { el.setAttribute('opacity', '0'); return; }
-      var q = polar(GEO.cx, GEO.cy, v * GEO.R, axisAngle(i));
-      el.setAttribute('cx', q[0].toFixed(1)); el.setAttribute('cy', q[1].toFixed(1)); el.setAttribute('opacity', '1');
-    });
-  }
-
-  function buildRadarSvg(p, c) {
-    var g = GEO, s = [];
-    s.push('<svg viewBox="0 0 ' + g.w + ' ' + g.h + '" role="img" aria-label="六维雷达图">');
-    s.push('<defs>' +
-      '<radialGradient id="rgBg" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="rgba(255,122,47,.10)"/><stop offset="100%" stop-color="rgba(255,122,47,0)"/></radialGradient>' +
-      '<linearGradient id="rgP" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="rgba(255,122,47,.34)"/><stop offset="100%" stop-color="rgba(255,122,47,.10)"/></linearGradient>' +
-      '<linearGradient id="rgC" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="rgba(63,212,208,.30)"/><stop offset="100%" stop-color="rgba(63,212,208,.08)"/></linearGradient>' +
-      '</defs>');
-    s.push('<circle cx="' + g.cx + '" cy="' + g.cy + '" r="' + (g.R + 6) + '" fill="url(#rgBg)"/>');
-    // 环
-    s.push('<g class="rgrid">');
-    for (var lv = 1; lv <= 5; lv++) {
-      var pts = [];
-      for (var i = 0; i < 6; i++) { var q = polar(g.cx, g.cy, g.R * lv / 5, axisAngle(i)); pts.push(q[0].toFixed(1) + ',' + q[1].toFixed(1)); }
-      s.push('<polygon points="' + pts.join(' ') + '"' + (lv === 5 ? ' class="ring0"' : '') + '/>');
-    }
-    // 刻度（20 分一档）
-    for (var k = 1; k <= 5; k++) {
-      var ty = g.cy - g.R * k / 5;
-      s.push('<text x="' + (g.cx + 6) + '" y="' + (ty + 3) + '" fill="rgba(255,255,255,.22)" font-size="9" font-family="monospace">' + (k * 20) + '</text>');
-    }
-    s.push('</g>');
-    // 轴线
-    for (var j = 0; j < 6; j++) { var e = polar(g.cx, g.cy, g.R, axisAngle(j)); s.push('<line class="rspoke" x1="' + g.cx + '" y1="' + g.cy + '" x2="' + e[0].toFixed(1) + '" y2="' + e[1].toFixed(1) + '"/>'); }
-    // 多边形
-    var sp = scoresOf(p), sc = c ? scoresOf(c) : null;
-    if (sc) s.push('<polygon class="rpoly c" points="' + polyPoints(sc, g.R) + '" fill="url(#rgC)" stroke="#3fd4d0" stroke-width="2" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px rgba(63,212,208,.5))"/>');
-    s.push('<polygon class="rpoly p" points="' + polyPoints(sp, g.R) + '" fill="url(#rgP)" stroke="#ff7a2f" stroke-width="2.4" stroke-linejoin="round" style="filter:drop-shadow(0 0 7px rgba(255,122,47,.55))"/>');
-    for (var d = 0; d < 6; d++) {
-      if (sc && sc[d] != null) { var qc = polar(g.cx, g.cy, sc[d] * g.R, axisAngle(d)); s.push('<circle class="rdot c" data-i="' + d + '" cx="' + qc[0].toFixed(1) + '" cy="' + qc[1].toFixed(1) + '" r="4" fill="#0b0d10" stroke="#3fd4d0" stroke-width="2"/>'); }
-      if (sp[d] != null) { var qp = polar(g.cx, g.cy, sp[d] * g.R, axisAngle(d)); s.push('<circle class="rdot p" data-i="' + d + '" cx="' + qp[0].toFixed(1) + '" cy="' + qp[1].toFixed(1) + '" r="4.6" fill="#ff7a2f" stroke="#0b0d10" stroke-width="1.6"/>'); }
-    }
-    // 轴标签
-    for (var m = 0; m < 6; m++) {
-      var a = AXES[m], ang = axisAngle(m);
-      var lp = polar(g.cx, g.cy, g.R + 36, ang);
-      var lx = lp[0], ly = lp[1];
-      var anchor = m === 0 || m === 3 ? 'middle' : (lx > g.cx ? 'start' : 'end');
-      if (m === 0) { lx = g.cx; ly = g.cy - g.R - 64; }
-      if (m === 3) { lx = g.cx; ly = g.cy + g.R + 22; }
-      if (m === 1 || m === 2) lx += 10;
-      if (m === 4 || m === 5) lx -= 10;
-      var vp = p.raw[a.key], vc = c ? c.raw[a.key] : null;
-      s.push('<g text-anchor="' + anchor + '">');
-      s.push('<text class="rl-label" x="' + lx + '" y="' + ly + '">' + esc(a.label) + '</text>');
-      s.push('<text class="rl-sub" x="' + lx + '" y="' + (ly + 15) + '">' + esc(a.sub) + '</text>');
-      s.push('<text class="rl-val' + (vp == null ? ' none' : '') + '" x="' + lx + '" y="' + (ly + 35) + '">' + (vp == null ? '—' : fmtVal(a, vp) + a.unit) + (sc && vc != null && vp != null ? '<tspan class="rl-val c" dx="8">/ ' + fmtVal(a, vc) + a.unit + '</tspan>' : '') + '</text>');
-      if (vp == null && vc != null) s.push('<text class="rl-val c" x="' + lx + '" y="' + (ly + 35) + '">' + fmtVal(a, vc) + a.unit + '</text>');
-      s.push('</g>');
-    }
-    s.push('</svg>');
-    return s.join('');
   }
 
   function renderAxisGrid(p, c) {
@@ -356,6 +455,16 @@
     if (p.raw.kast != null) pills.push('KAST<b>' + Number(p.raw.kast).toFixed(1) + '%</b>');
     if (p.raw.fkr != null) pills.push('首杀率<b>' + Number(p.raw.fkr).toFixed(1) + '%</b>');
     if (p.elo && (p.elo.level || p.elo.value != null)) pills.push('段位<b>' + esc((p.elo.level || '') + (p.elo.value != null ? ' · ' + p.elo.value : '')) + '</b>');
+    var ex = extOf(p);
+    if (ex.role) pills.push('定位<b>' + esc(ex.role) + '</b>');
+    if (ex.kpr != null) pills.push('KPR<b>' + nfmt(ex.kpr, 2) + '</b>');
+    if (ex.impact != null) pills.push('IMPACT<b>' + nfmt(ex.impact, 2) + '</b>');
+    if (ex.surviving != null) pills.push('存活率<b>' + Math.round(Number(ex.surviving) * 100) + '%</b>');
+    if (ex.avgKill != null) pills.push('场均 杀/死/助<b>' + nfmt(ex.avgKill, 1) + '/' + nfmt(ex.avgDeath, 1) + '/' + nfmt(ex.avgAssist, 1) + '</b>');
+    if (ex.awp != null) pills.push('狙杀<b>' + ex.awp + '</b>');
+    if (ex.firstKill != null) pills.push('首杀<b>' + ex.firstKill + '</b>');
+    if (ex.clutch != null) pills.push('残局<b>' + ex.clutch + '</b>');
+    if (ex.mk3 != null) pills.push('多杀 3/4/5<b>' + ex.mk3 + '/' + (ex.mk4 != null ? ex.mk4 : 0) + '/' + (ex.mk5 != null ? ex.mk5 : 0) + '</b>');
     if (p.note) pills.push('备注<b>' + esc(p.note) + '</b>');
     if (!pills.length) { card.hidden = true; return; }
     card.hidden = false;
@@ -366,91 +475,65 @@
     if (!state.activeId || !getProfile(state.activeId)) {
       var list = allProfiles(); state.activeId = list.length ? list[0].id : null;
     }
-    renderList(); renderCompareSelect(); renderHeader(); renderRadar(); renderRecent(); renderExtra();
+    renderList(); renderCompareSelect(); renderHeader(); renderDataCard(); renderRecent(); renderExtra();
   }
 
-  // ---------- 分享图 ----------
+  // ---------- 分享图（导出数据图卡片 1600×900 PNG） ----------
   function exportShare() {
     var p = getProfile(state.activeId);
     if (!p) { toast('先导入一个档案'); return; }
     var c = getProfile(state.compareId);
-    var W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    var x = cv.getContext('2d');
-    // 背景
-    var bg = x.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#121820'); bg.addColorStop(1, '#080a0d');
-    x.fillStyle = bg; x.fillRect(0, 0, W, H);
-    var rg = x.createRadialGradient(W * 0.8, 0, 0, W * 0.8, 0, 700); rg.addColorStop(0, 'rgba(255,122,47,.18)'); rg.addColorStop(1, 'rgba(255,122,47,0)');
-    x.fillStyle = rg; x.fillRect(0, 0, W, H);
-    x.strokeStyle = 'rgba(255,255,255,.045)'; x.lineWidth = 1;
-    for (var gx = 0; gx < W; gx += 60) { x.beginPath(); x.moveTo(gx, 0); x.lineTo(gx, H); x.stroke(); }
-    for (var gy = 0; gy < H; gy += 60) { x.beginPath(); x.moveTo(0, gy); x.lineTo(W, gy); x.stroke(); }
-    x.strokeStyle = 'rgba(255,255,255,.12)'; x.strokeRect(28, 28, W - 56, H - 56);
+    var svgStr = buildDataCardSvg(p, c);
+    var blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var img = new Image();
+    img.onload = function () {
+      var cv = document.createElement('canvas'); cv.width = DC.w; cv.height = DC.h;
+      var x = cv.getContext('2d');
+      x.drawImage(img, 0, 0, DC.w, DC.h);
+      URL.revokeObjectURL(url);
+      cv.toBlob(function (b) {
+        if (!b) { toast('导出失败'); return; }
+        var a = document.createElement('a'); var u = URL.createObjectURL(b);
+        a.href = u; a.download = 'cs-radar-' + String(p.name || 'data').replace(/[\\/:*?"<>|\s]+/g, '_') + '.png';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(u); }, 3000);
+        toast('已导出数据图 PNG（1600×900）');
+      }, 'image/png');
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); toast('导出失败'); };
+    img.src = url;
+  }
 
-    x.fillStyle = '#8b98a8'; x.font = '600 26px "PingFang SC","Microsoft YaHei",sans-serif'; x.textAlign = 'left';
-    x.fillText('CS 雷达 · 六维数据', 72, 104);
-    x.textAlign = 'right'; x.fillStyle = '#5e6b7a'; x.font = '22px monospace'; x.fillText('CS2 RADAR', W - 72, 104);
-
-    x.textAlign = 'left'; x.fillStyle = '#f2f6fa'; x.font = '800 64px "PingFang SC","Microsoft YaHei",sans-serif';
-    x.fillText(p.name, 72, 200);
-    var nameW = x.measureText(p.name).width;
-    x.fillStyle = '#ff7a2f'; x.font = '700 24px monospace';
-    x.fillText(p.demo ? '示例' : (p.server ? '5E 自动' : String(p.source)), 72 + nameW + 24, 182);
-    var meta = [];
-    if (p.matches != null) meta.push('场次 ' + p.matches);
-    var wr = p.winRate != null ? p.winRate : (p.wins != null && p.matches ? Math.round(p.wins / p.matches * 1000) / 10 : null);
-    if (wr != null) meta.push('胜率 ' + Number(wr).toFixed(1) + '%');
-    if (p.elo && (p.elo.level || p.elo.value != null)) meta.push((p.elo.level || '') + (p.elo.value != null ? ' ' + p.elo.value : ''));
-    if (c) meta.push('对比 ' + c.name);
-    x.fillStyle = '#8b98a8'; x.font = '26px monospace'; x.fillText(meta.join('  ·  ') || '手填档案', 72, 246);
-
-    // 雷达
-    var cx = W / 2, cy = 668, R = 250, sc = scoresOf(p), sc2 = c ? scoresOf(c) : null;
-    function pt(i, r) { var a = -Math.PI / 2 + i * Math.PI / 3; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; }
-    for (var lv = 1; lv <= 5; lv++) {
-      x.beginPath();
-      for (var i = 0; i < 6; i++) { var q = pt(i, R * lv / 5); if (i === 0) x.moveTo(q[0], q[1]); else x.lineTo(q[0], q[1]); }
-      x.closePath(); x.strokeStyle = lv === 5 ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.10)'; x.lineWidth = lv === 5 ? 2 : 1.4; x.stroke();
-    }
-    for (var sp = 0; sp < 6; sp++) { var e = pt(sp, R); x.beginPath(); x.moveTo(cx, cy); x.lineTo(e[0], e[1]); x.strokeStyle = 'rgba(255,255,255,.10)'; x.lineWidth = 1.4; x.stroke(); }
-    function drawPoly(scs, stroke, fill) {
-      var started = false; x.beginPath();
-      for (var i = 0; i < 6; i++) { if (scs[i] == null) continue; var q = pt(i, scs[i] * R); if (!started) { x.moveTo(q[0], q[1]); started = true; } else x.lineTo(q[0], q[1]); }
-      x.closePath(); x.fillStyle = fill; x.fill(); x.strokeStyle = stroke; x.lineWidth = 6; x.lineJoin = 'round'; x.stroke();
-    }
-    if (sc2) drawPoly(sc2, '#3fd4d0', 'rgba(63,212,208,.14)');
-    drawPoly(sc, '#ff7a2f', 'rgba(255,122,47,.20)');
-    // 顶点 & 标签
-    for (var ax = 0; ax < 6; ax++) {
-      var A = AXES[ax], ang = -Math.PI / 2 + ax * Math.PI / 3;
-      if (sc[ax] != null) { var d = pt(ax, sc[ax] * R); x.beginPath(); x.arc(d[0], d[1], 7, 0, Math.PI * 2); x.fillStyle = '#ff7a2f'; x.fill(); x.strokeStyle = '#0b0d10'; x.lineWidth = 3; x.stroke(); }
-      var lp = [cx + Math.cos(ang) * (R + 78), cy + Math.sin(ang) * (R + 78)];
-      x.textAlign = ax === 0 || ax === 3 ? 'center' : (Math.cos(ang) > 0 ? 'left' : 'right');
-      var lx = lp[0], ly = lp[1];
-      if (ax === 0) ly -= 28;
-      x.fillStyle = '#d5dde6'; x.font = '700 32px "PingFang SC","Microsoft YaHei",sans-serif'; x.fillText(A.label, lx, ly - 14);
-      x.fillStyle = '#7d8b9b'; x.font = '20px monospace'; x.fillText(A.sub, lx, ly + 14);
-      var v = p.raw[A.key];
-      x.fillStyle = '#ffb98c'; x.font = '700 34px monospace'; x.fillText(v == null ? '—' : fmtVal(A, v) + A.unit, lx, ly + 54);
-      if (c && c.raw[A.key] != null) { x.fillStyle = '#8de9e5'; x.font = '700 26px monospace'; x.fillText('/ ' + fmtVal(A, c.raw[A.key]) + A.unit, lx, ly + 86); }
-    }
-
-    // 底部六格
-    x.textAlign = 'left';
-    x.fillStyle = 'rgba(255,255,255,.06)'; x.fillRect(72, 1120, W - 144, 1);
-    x.fillStyle = '#7d8b9b'; x.font = '22px monospace';
-    x.fillText('CS 雷达 · 六维数据', 72, 1180);
-    x.textAlign = 'right'; x.fillText('makise-soyo.github.io/cs-radar', W - 72, 1180);
-    x.textAlign = 'left'; x.fillStyle = '#4d5a69'; x.font = '20px monospace';
-    var dt = new Date(); x.fillText('生成于 ' + dt.getFullYear() + '-' + (dt.getMonth() + 1) + '-' + dt.getDate() + ' · 刻度为固定基准，仅供娱乐对比', 72, 1228);
-
-    cv.toBlob(function (blob) {
-      if (!blob) { toast('导出失败'); return; }
-      var a = document.createElement('a'); var url = URL.createObjectURL(blob);
-      a.href = url; a.download = 'cs-radar-' + p.name.replace(/[\\/:*?"<>|\s]+/g, '_') + '.png';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
-      toast('已导出分享图');
-    }, 'image/png');
+  // ---------- 照片（只存本机浏览器，不上传） ----------
+  var PHOTO_KEY = 'csradar.photos.v1';
+  function loadPhotos() {
+    try { var d = JSON.parse(localStorage.getItem(PHOTO_KEY) || '{}'); if (d && typeof d === 'object') state.photos = d; } catch (e) {}
+  }
+  function savePhotos() {
+    try { localStorage.setItem(PHOTO_KEY, JSON.stringify(state.photos || {})); } catch (e) { toast('照片太大，没存上'); }
+  }
+  function setPhotoFromFile(file) {
+    var p = getProfile(state.activeId);
+    if (!p) { toast('先选一个档案'); return; }
+    if (!file || !/^image\//.test(file.type || '')) return;
+    var u = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      try {
+        var TW = 480, TH = 336;
+        var cv = document.createElement('canvas'); cv.width = TW; cv.height = TH;
+        var x = cv.getContext('2d');
+        var sr = img.width / img.height, tr = TW / TH, sw, sh, sx, sy;
+        if (sr > tr) { sh = img.height; sw = sh * tr; sx = (img.width - sw) / 2; sy = 0; }
+        else { sw = img.width; sh = sw / tr; sx = 0; sy = (img.height - sh) / 2; }
+        x.drawImage(img, sx, sy, sw, sh, 0, 0, TW, TH);
+        state.photos[p.id] = cv.toDataURL('image/jpeg', 0.86);
+        savePhotos(); URL.revokeObjectURL(u);
+        renderDataCard(); toast('照片已换上（只存在本机）');
+      } catch (e) { toast('这张图处理失败，换一张试试'); }
+    };
+    img.onerror = function () { toast('图片打不开'); };
+    img.src = u;
   }
 
   // ---------- 弹窗 / Tabs ----------
@@ -639,7 +722,7 @@
   function fillJsonArea() {
     var p = getProfile(state.activeId);
     if (!p) { $('jsonArea').value = ''; return; }
-    var obj = { name: p.name, source: p.source, updated: p.updated, matches: p.matches, winRate: p.winRate, raw: p.raw, recent: p.recent || [], elo: p.elo || null, note: p.note || '' };
+    var obj = { name: p.name, source: p.source, updated: p.updated, matches: p.matches, winRate: p.winRate, raw: p.raw, recent: p.recent || [], elo: p.elo || null, note: p.note || '', ext: p.ext || {} };
     $('jsonArea').value = JSON.stringify(obj, null, 2);
   }
   function importJsonString(str) {
@@ -665,6 +748,8 @@
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.addEventListener('click', function () { switchTab(t.getAttribute('data-tab')); }); });
     $('cmpSel').addEventListener('change', function () { state.compareId = this.value || null; saveLS(); renderAll(); });
     $('btnShare').addEventListener('click', exportShare);
+    $('btnPhoto').addEventListener('click', function () { $('photoFile').click(); });
+    $('photoFile').addEventListener('change', function () { setPhotoFromFile(this.files && this.files[0]); this.value = ''; });
     $('profForm').addEventListener('submit', onSave);
     $('btnFormReset').addEventListener('click', function () { resetForm(); toast('已清空表单'); });
     $('btnPickImg').addEventListener('click', function () { $('ocrFile').click(); });
@@ -706,6 +791,7 @@
     bind();
     renderBench();
     loadLS();
+    loadPhotos();
     loadRemote().then(function () {
       renderAll();
       // 首次没有数据时自动打开导入弹窗？不打扰，保持安静
@@ -715,5 +801,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score };
+  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg };
 })();

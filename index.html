@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0d10">
-<title>CS 雷达 · CS2 六维数据雷达</title>
-<meta name="description" content="CS2 六维数据雷达：5E 战绩自动拉取（GitHub Actions）或截图识别 / 手动导入，生成可对比、可导出的雷达图。">
+<title>CS 雷达 · CS2 数据图</title>
+<meta name="description" content="CS2 选手数据图：左六维雷达环绕数值 + 右 ID / 段位排名，支持 5E 战绩自动拉取、截图识别或手动导入，朋友也能用，可导出 1600×900 数据图 PNG。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d10'/%3E%3Cpolygon points='16,4 26,10 26,22 16,28 6,22 6,10' fill='none' stroke='%23ff7a2f' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ff7a2f'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/style.css">
 </head>
@@ -58,16 +58,23 @@
             <span>对比</span>
             <select id="cmpSel" aria-label="选择对比档案"><option value="">不对比</option></select>
           </label>
-          <button class="btn primary sm" id="btnShare" type="button">导出分享图</button>
+          <button class="btn primary sm" id="btnShare" type="button">导出数据图</button>
         </div>
       </div>
 
-      <div class="card radar-card">
+      <div class="card datacard">
         <div class="card-head">
-          <h2>六维雷达</h2>
-          <div class="legend" id="legend"></div>
+          <h2>数据图</h2>
+          <div class="dc-tools">
+            <div class="legend" id="legend"></div>
+            <button class="btn ghost sm" id="btnPhoto" type="button" title="换一张本机照片，只存在浏览器里">换照片</button>
+            <input type="file" id="photoFile" accept="image/*" hidden>
+          </div>
         </div>
-        <div class="radar-wrap" id="radarWrap" aria-label="六维雷达图"></div>
+        <div class="dc-scroll">
+          <div class="dc-wrap" id="dataCard" aria-label="选手数据图"></div>
+        </div>
+        <div class="dc-hint">↔ 左右滑动查看整张 · 点上方「导出数据图」存 1600×900 高清 PNG</div>
         <div class="axis-grid" id="axisGrid"></div>
         <details class="bench" id="benchBox">
           <summary>刻度说明（怎么算的）</summary>
