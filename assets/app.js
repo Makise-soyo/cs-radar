@@ -18,6 +18,7 @@
     { key: 'rating',    label: 'Rating',     sub: '综合评分',   min: 0.50, max: 1.50, dec: 2, unit: '' }
   ];
   var RWS_BASE = 10, RWS_SPAN = 5;   // RWS 条：起点 10，量程 5~15
+  var ONLY_YEAR = 2026;              // 站点只保留 2026 年的数据，其他年份一律不进榜单/不接收
 
   var state = {
     server: [],      // 仓库里由 Actions 拉的 5E 档案
@@ -52,7 +53,8 @@
     var t = $('toast'); t.textContent = msg; t.classList.add('on');
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('on'); }, 2200);
   }
-  function allProfiles() { return state.server.concat(state.local, state.demo); }
+  function is2026(p) { if (!p) return false; var si = seasonInfo(p); return si.year === ONLY_YEAR; }
+  function allProfiles() { return state.server.concat(state.local, state.demo).filter(is2026); }
   function getProfile(id) { var a = allProfiles(); for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
   function score(axis, v) { if (v == null || !isFinite(v)) return null; return clamp01((v - axis.min) / (axis.max - axis.min)); }
   function axisOf(k) { for (var i = 0; i < AXES.length; i++) if (AXES[i].key === k) return AXES[i]; return null; }
@@ -197,6 +199,22 @@
     return out;
   }
 
+  // 只保留 2026：清掉本机里所有非 2026 年的旧档案（连带照片），并回写本地存储
+  function purgeNon2026() {
+    var drop = {};
+    var kept = state.local.filter(function (p) { if (p && is2026(p)) return true; if (p) drop[p.id] = 1; return false; });
+    var changed = kept.length !== state.local.length;
+    if (changed) {
+      state.local = kept;
+      Object.keys(drop).forEach(function (id) { if (state.photos && state.photos[id]) delete state.photos[id]; });
+      if (state.activeId && drop[state.activeId]) state.activeId = state.local.length ? state.local[0].id : null;
+      if (state.compareId && drop[state.compareId]) state.compareId = null;
+      saveLS(); savePhotos();
+    }
+    state.server = (state.server || []).filter(is2026);
+    state.demo = (state.demo || []).filter(is2026);
+  }
+
   function loadRemote() {
     var jobs = [];
     jobs.push(fetch('data/index.json', { cache: 'no-store' }).then(function (r) {
@@ -213,13 +231,13 @@
           }).catch(function () { return null; });
       }));
     }).then(function (arr) {
-      state.server = arr.filter(Boolean);
+      state.server = arr.filter(Boolean).filter(is2026);
       if (!state.server.length) throw new Error('empty');
     }).catch(function () {
       state.server = [];
       return fetch('data/demo.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (p) {
         var arr = Array.isArray(p) ? p : (p ? [p] : []);
-        state.demo = arr.map(function (it, i) { return normalizeProfile(it, 'demo:' + i, { demo: it.demo !== false, server: false }); }).filter(Boolean);
+        state.demo = arr.map(function (it, i) { return normalizeProfile(it, 'demo:' + i, { demo: it.demo !== false, server: false }); }).filter(Boolean).filter(is2026);
       }).catch(function () { state.demo = []; });
     }));
     return Promise.all(jobs);
@@ -809,7 +827,8 @@
     }).join('') +
       '<div>超过刻度封顶 100、低于封底 0；六维分数只用来画雷达图的形状。<span>雷达分数 = (数值 − 下限) ÷ (上限 − 下限) × 100</span></div>' +
       '<div>榜单「综合分」不用六维平均，照 HLTV Rating 2.0 公开近似公式加权（1.00 = 平均水平）：<span>Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×(1−存活率) + 0.2372×IMPACT + 0.0032×ADR + 0.1587</span></div>' +
-      '<div>综合分 = 50 + (Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；Rating 轴本身是平台综合值，不重复计入；五项核心（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进榜；RWS 只展示不计分。</div>';
+      '<div>再叠加首杀 / 残局修正：<span>首杀修正 = (首杀率% − 10) × 0.02（封顶 ±0.10；没填首杀率时用 首杀数 ÷ (场次×21 回合) 估算）</span><span>残局修正 = (残局数 ÷ 场次 − 0.35) × 0.15（封顶 ±0.08）</span>哪项没数据就按 0 计、不扣分；多杀以及首杀/残局中属于 IMPACT 的部分已含在 IMPACT 里。</div>' +
+      '<div>最终 Rating = HLTV 2.0 基础 + 首杀修正 + 残局修正；综合分 = 50 + (最终 Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；Rating 轴本身是平台综合值，不重复计入；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进榜；RWS 只展示不计分；站点只保留 2026 赛季数据。</div>';
   }
 
   function renderRecent() {
@@ -866,6 +885,9 @@
   //   其中 DPR（每回合阵亡）≈ 1 − 存活率
   // 再折算成百分制：综合分 = 50 + (Rating − 1.00) × 100，封顶 0~100（1.00 → 50 分，1.15 → 65 分）
   // Rating 轴本身是平台给的综合值，不参与计算（避免重复计分）；五项核心缺任意一项不进榜
+  var ROUNDS_PER_MATCH = 21;   // 首杀数 → 首杀率估算用的场均回合（CS2 MR12 约 21 回合/场）
+  var FKR_BASE = 10;           // 首杀率基准 10%
+  var CLUTCH_BASE = 0.35;      // 残局基准 0.35 个/场
   function hltvRatingOf(raw) {
     if (!raw) return null;
     var need = ['kpr', 'surviving', 'adr', 'kast', 'impact'];
@@ -873,10 +895,37 @@
     var kpr = Number(raw.kpr), dpr = 1 - Number(raw.surviving), adr = Number(raw.adr), kast = Number(raw.kast), impact = Number(raw.impact);
     return 0.0073 * kast + 0.3591 * kpr - 0.5329 * dpr + 0.2372 * impact + 0.0032 * adr + 0.1587;
   }
-  function compositeOf(avgRaw) {
-    var r = hltvRatingOf(avgRaw);
-    if (r == null) return null;
-    return Math.round(clamp01(0.5 + (r - 1)) * 1000) / 10;
+  // 首杀率：优先 raw.fkr；没有就用 首杀数 ÷（场次 × 21 回合）
+  function firstKillRateOf(raw, ext, matches) {
+    if (raw && raw.fkr != null && raw.fkr !== '' && isFinite(Number(raw.fkr))) return Number(raw.fkr);
+    if (ext && ext.firstKill != null && matches > 0 && isFinite(Number(ext.firstKill))) return Number(ext.firstKill) / (Number(matches) * ROUNDS_PER_MATCH) * 100;
+    return null;
+  }
+  function clutchPerMatchOf(ext, matches) {
+    if (ext && ext.clutch != null && matches > 0 && isFinite(Number(ext.clutch))) return Number(ext.clutch) / Number(matches);
+    return null;
+  }
+  // 在 HLTV 2.0 基础 Rating 上叠加首杀 / 残局修正：
+  //   首杀修正 = (首杀率% − 10) × 0.02，封顶 ±0.10
+  //   残局修正 = (残局数÷场次 − 0.35) × 0.15，封顶 ±0.08
+  //   哪项没数据就按 0 计、不扣分；多杀/首杀/残局中属于 IMPACT 的部分已含在 IMPACT 里
+  function ratingPartsOf(raw, extra) {
+    var base = hltvRatingOf(raw);
+    if (base == null) return null;
+    extra = extra || {};
+    var fkr = extra.fkr != null && extra.fkr !== '' && isFinite(Number(extra.fkr)) ? Number(extra.fkr)
+      : (raw && raw.fkr != null && raw.fkr !== '' && isFinite(Number(raw.fkr)) ? Number(raw.fkr) : null);
+    var cpm = extra.clutchPerMatch != null && extra.clutchPerMatch !== '' && isFinite(Number(extra.clutchPerMatch)) ? Number(extra.clutchPerMatch) : null;
+    var openAdj = fkr == null ? 0 : Math.max(-0.10, Math.min(0.10, (fkr - FKR_BASE) * 0.02));
+    var clutchAdj = cpm == null ? 0 : Math.max(-0.08, Math.min(0.08, (cpm - CLUTCH_BASE) * 0.15));
+    openAdj = Math.round(openAdj * 1000) / 1000; clutchAdj = Math.round(clutchAdj * 1000) / 1000;
+    var bonus = Math.round((openAdj + clutchAdj) * 1000) / 1000;
+    return { base: base, openAdj: openAdj, clutchAdj: clutchAdj, bonus: bonus, final: base + openAdj + clutchAdj, fkr: fkr, clutchPerMatch: cpm };
+  }
+  function compositeOf(avgRaw, extra) {
+    var d = ratingPartsOf(avgRaw, extra);
+    if (!d) return null;
+    return Math.round(clamp01(0.5 + (d.final - 1)) * 1000) / 10;
   }
   function seasonBucketOf(p) {
     var si = seasonInfo(p);
@@ -929,7 +978,17 @@
       var rs = 0, rn = 0;
       list.forEach(function (q) { var v = q.raw ? q.raw.rws : null; if (v != null && isFinite(Number(v))) { rs += Number(v); rn++; } });
       avg.rws = rn ? Math.round(rs / rn * 100) / 100 : null;
-      var comp = compositeOf(avg);
+      // 首杀 / 残局：首杀率优先取平均 raw.fkr，没有就用 首杀数合计 ÷（场次合计×21）；残局按 残局数合计 ÷ 场次合计
+      var fka = 0, fkn = 0, fkSum = 0, fkM = 0, cSum = 0, cM = 0;
+      list.forEach(function (q) {
+        if (q.raw && q.raw.fkr != null && q.raw.fkr !== '' && isFinite(Number(q.raw.fkr))) { fka += Number(q.raw.fkr); fkn++; }
+        var exq = extOf(q), mq = q.matches != null && isFinite(Number(q.matches)) ? Number(q.matches) : 0;
+        if (exq.firstKill != null && mq > 0 && isFinite(Number(exq.firstKill))) { fkSum += Number(exq.firstKill); fkM += mq; }
+        if (exq.clutch != null && mq > 0 && isFinite(Number(exq.clutch))) { cSum += Number(exq.clutch); cM += mq; }
+      });
+      var gFkr = fkn ? fka / fkn : (fkM > 0 ? fkSum / (fkM * ROUNDS_PER_MATCH) * 100 : null);
+      var gCpm = cM > 0 ? cSum / cM : null;
+      var comp = compositeOf(avg, { fkr: gFkr, clutchPerMatch: gCpm });
       if (comp == null) return;
       var matches = 0, hasM = false;
       list.forEach(function (q) { if (q.matches != null && isFinite(Number(q.matches))) { matches += Number(q.matches); hasM = true; } });
@@ -978,9 +1037,9 @@
       rows.forEach(function (r, i) { if (actKey === r.seasonKey && an === String(r.name || '').trim().toLowerCase() && !myRank) myRank = i + 1; });
     }
     if (hint) hint.textContent = rows.length
-      ? (curLabel + (isAll ? '（全部赛季拉通，每人每赛季单独排名）' : ' 赛季榜') + ' · ' + rows.length + ' 条上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · 综合分 = HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权，平均 1.00 记 50 分；Rating 轴不重复计分，五项缺一不进榜）· ' + (isAll ? '不跨赛季综合，每个赛季各占一行；同赛季重复照片/相同数据只算一条' : '按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数') + ' · RWS 仅展示不计分')
+      ? (curLabel + (isAll ? '（全部赛季拉通，每人每赛季单独排名）' : ' 赛季榜') + ' · ' + rows.length + ' 条上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · 综合分 = HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权）+ 首杀/残局修正（首杀率基准 10%、残局基准 0.35/场；1.00 → 50 分）· Rating 轴不重复计分，核心五项缺一不进榜 · ' + (isAll ? '不跨赛季综合，每个赛季各占一行；同赛季重复照片/相同数据只算一条' : '按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数') + ' · RWS 仅展示不计分 · 只保留 2026 赛季数据')
       : '';
-    if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">这个赛季还没有能上榜的档案（综合分需要 KPR / 存活率 / ADR / KAST / IMPACT 五项齐全才进榜）</div>'; return; }
+    if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">这里还没有能上榜的 2026 档案（综合分需要 KPR / 存活率 / ADR / KAST / IMPACT 五项齐全才进榜）</div>'; return; }
     var actName = actP ? String(actP.name || '').trim().toLowerCase() : '';
     box.innerHTML = rows.map(function (r, i) {
       var rk = i + 1;
@@ -1028,14 +1087,19 @@
     var bk = seasonBucketOf(p);
     var lines = [];
     lines.push('【CS 雷达】' + (p.name || '无名') + (season ? ' · ' + season : ''));
-    var comp = compositeOf(p.raw || {});
+    var pEx = { fkr: firstKillRateOf(p.raw || {}, extOf(p), p.matches), clutchPerMatch: clutchPerMatchOf(extOf(p), p.matches) };
+    var comp = compositeOf(p.raw || {}, pEx);
+    var pRp = ratingPartsOf(p.raw || {}, pEx);
     var nk = String(p.name || '').trim().toLowerCase();
     var rows = boardOf(bk.key), rank = 0;
     rows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === nk) rank = rank || (i + 1); });
     var allRows = boardOf('__all__'), allRank = 0;
     allRows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === nk && r.seasonKey === bk.key) allRank = allRank || (i + 1); });
     var head = [];
-    if (comp != null) { var hr = hltvRatingOf(p.raw || {}); head.push('综合 ' + comp.toFixed(1) + ' 分' + (hr != null ? '（HLTV 2.0 近似 ' + hr.toFixed(2) + '）' : '')); }
+    if (comp != null && pRp) {
+      var adjTxt = pRp.bonus ? '，首杀/残局修正 ' + (pRp.bonus > 0 ? '+' : '') + pRp.bonus.toFixed(2) : '';
+      head.push('综合 ' + comp.toFixed(1) + ' 分（HLTV 2.0 基础 ' + pRp.base.toFixed(2) + adjTxt + '）');
+    }
     if (rank) head.push(bk.label + ' 赛季榜第 ' + rank + ' 名');
     if (allRank) head.push('总排名第 ' + allRank + ' 名');
     if (head.length) lines.push(head.join(' · '));
@@ -1260,6 +1324,8 @@
       if (pss.year && ext.year == null) ext.year = pss.year;
       if (pss.code && !ext.seasonCode) ext.seasonCode = pss.code;
     }
+    var chkYear = ext.year != null && ext.year !== '' ? Number(ext.year) : (si.year || null);
+    if (chkYear !== ONLY_YEAR) { toast('现在只保留 2026 年的数据，赛季请填 2026 S1–S5'); return; }
     var editP = state.editingId ? getProfile(state.editingId) : null;
     if (editP && isMine(editP)) {
       editP.name = name; editP.source = $('fSource').value; editP.updated = new Date().toISOString();
@@ -1801,6 +1867,11 @@
               return;
             }
             var p = buildBatchProfile(parsed, nm);
+            if (!is2026(p)) {
+              fail++;
+              lines.push('✗ ' + label + '：' + nm + ' 不是 2026 赛季（' + seasonBucketOf(p).label + '），只保留 2026 数据，已跳过');
+              return;
+            }
             var bk = seasonBucketOf(p);
             if (isDupProfile(p)) {
               dup++; lines.push('＝ ' + label + '：' + nm + '（' + bk.label + '）数据和已有档案一样，重复不算，已跳过');
@@ -1854,6 +1925,7 @@
       p.owner = state.me;
       var valid = AXES.filter(function (a) { return p.raw[a.key] != null; }).length;
       if (valid < 3) throw new Error('六维不足 3 项');
+      if (!is2026(p)) throw new Error('只接受 2026 赛季的档案（赛季写成 2026 S1–S5）');
       p.updated = new Date().toISOString();
       state.local.push(p); state.activeId = p.id; state.compareId = null;
       saveLS(); closeModal(); renderAll();
@@ -1997,7 +2069,9 @@
     loadLS();
     loadAccounts();
     loadPhotos();
+    purgeNon2026();
     loadRemote().then(function () {
+      purgeNon2026();
       renderAll();
       // 首次没有数据时自动打开导入弹窗？不打扰，保持安静
     });
@@ -2006,5 +2080,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, hltvRatingOf: hltvRatingOf, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
+  window.CSRadar = { AXES: AXES, hltvRatingOf: hltvRatingOf, ratingPartsOf: ratingPartsOf, purgeNon2026: purgeNon2026, is2026: is2026, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
 })();
