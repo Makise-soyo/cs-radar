@@ -1,2 +1,2 @@
-# CS 雷达 v4 整包（六维换成 5E 同水平均值六格：ADR/Rating/RWS(起点9)/KPR/IMPACT/存活率；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/9GZbfFd1AL => @tar
+# CS 雷达 v5 整包（六维照 BV1ChCRzQE4Q：KPR/Surviving/ADR/KAST/Multi-kill/Rating；底部条换成 RWS 起点 10；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/cnN7ngoVze => @tar
