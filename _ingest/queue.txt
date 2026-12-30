@@ -1,2 +1,2 @@
-# CS 雷达 v16 整包（体验增强：侧栏档案搜索；表单赛季快捷按钮；「复制战绩」一键复制文案；榜单提示当前档案名次；退出登录/删号后账号弹窗默认登录 tab；全面回归通过；资源版本 v=16；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/XTKstTK8JD => @tar
+# CS 雷达 v17 整包（榜单新增「总排名」：全部赛季拉通、同名跨赛季取平均、标注打过哪些赛季；赛季榜照旧；复制战绩加总排名名次；资源版本 v=17；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/PFfqAalt7V => @tar
