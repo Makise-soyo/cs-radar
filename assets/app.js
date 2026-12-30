@@ -1063,6 +1063,7 @@
   function onSave(e) {
     e.preventDefault();
     var name = $('fName').value.trim();
+    if (!name && meAccount()) { name = meAccount().name; $('fName').value = name; }   // 截图里没昵称时用账号名
     if (!name) { toast('先填个昵称'); $('fName').focus(); return; }
     if (!state.me) {
       var draft = {};
