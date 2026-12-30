@@ -1,2 +1,2 @@
-# CS 雷达 v2 整包（数据图卡片版，不含 .github / _ingest）
-https://aka.doubaocdn.com/s/eFCaKZRXvO => @tar
+# CS 雷达 v3 整包（OCR 读昵称/赛季 + 全年数据图 S1–S5，不含 .github / _ingest）
+https://aka.doubaocdn.com/s/d1phcVMj1H => @tar
