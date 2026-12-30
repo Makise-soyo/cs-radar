@@ -1,41 +1,27 @@
 name: pages
 
-# 推到 main 就把站点发到 GitHub Pages（纯静态：index.html + assets + data）
+# 推到 main 就把最新内容同步到 gh-pages 分支（仓库 Pages 的发布源是 gh-pages / root）
+# 说明：不用 actions/deploy-pages，是因为 GITHUB_TOKEN 无权自动开启 Pages；
+# 改为维护 gh-pages 分支后，Pages 属于「Deploy from a branch」，推分支即生效。
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  publish:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: 组装站点（只带运行需要的文件）
+      - name: 同步 main → gh-pages
         run: |
-          rm -rf _site && mkdir -p _site
-          cp index.html _site/
-          cp -r assets data _site/
-          touch _site/.nojekyll
-          du -sh _site
-      - name: 确保 Pages 已开启（首次自动开）
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          set -euo pipefail
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/gh-pages
+          echo "gh-pages synced: $(git rev-parse --short HEAD)"
