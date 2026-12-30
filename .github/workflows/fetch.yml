@@ -1,0 +1,55 @@
+name: fetch-5e
+
+# 定时拉取 players.json 里配置的 5E 玩家战绩 → 写 data/ → 提交 main → 同步 gh-pages（Pages 发布分支）
+# 没配 players.json / 没有 FIVE_E_TOKEN 时脚本会安全跳过，不报错。
+# 也可以到 Actions 页面手动 Run workflow。
+on:
+  schedule:
+    - cron: '0 22 * * *'   # UTC 22:00 = 北京时间每天 06:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-5e
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 拉取 5E 数据
+        env:
+          FIVE_E_TOKEN: ${{ secrets.FIVE_E_TOKEN }}
+        run: python3 scripts/fetch_5e.py
+
+      - name: 提交数据变更（有变化才提交）
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "no data changes"
+            exit 0
+          fi
+          git commit -m "data: 刷新 5E 战绩 $(date -u +%F)"
+          for i in 1 2 3; do
+            if git push origin HEAD:main; then echo "pushed (try $i)"; exit 0; fi
+            echo "push rejected, rebase (try $i)"
+            git pull --rebase origin main || true
+            sleep 3
+          done
+          exit 1
+
+      - name: 同步 main → gh-pages（发布）
+        run: |
+          set -euo pipefail
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/gh-pages
+          echo "gh-pages synced: $(git rev-parse --short HEAD)"
