@@ -1,2 +1,2 @@
-# CS 雷达 v11 整包（v10 + 表单加 novalidate：截图没读昵称、用账号名兜底时不会被浏览器 required 校验拦住保存；资源版本 v=11；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/eZ2rMDSRkt => @tar
+# CS 雷达 v12 整包（OCR 再加固：字母被认错/夹数字 SURV1V1NG、A0R 之类能认回；标签和值被拆到两行也能读；账号弹窗新增「清空本机数据」一键清掉账号+本机档案+照片回到初始；资源版本 v=12；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/gLiDMu4DLv => @tar
