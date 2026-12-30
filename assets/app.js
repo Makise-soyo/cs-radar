@@ -18,7 +18,7 @@
     { key: 'rating',    label: 'Rating',     sub: '综合评分',   min: 0.50, max: 1.50, dec: 2, unit: '' }
   ];
   var RWS_BASE = 10, RWS_SPAN = 5;   // RWS 条：起点 10，量程 5~15
-  var ONLY_YEAR = 2026;              // 站点只保留 2026 年的数据，其他年份一律不进榜单/不接收
+  var MIN_YEAR = 2024;               // 站点只保留 2024 年及以后的数据，更早的年份一律不进榜单/不接收
 
   var state = {
     server: [],      // 仓库里由 Actions 拉的 5E 档案
@@ -57,7 +57,8 @@
     var t = $('toast'); t.textContent = msg; t.classList.add('on');
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('on'); }, 2200);
   }
-  function is2026(p) { if (!p) return false; var si = seasonInfo(p); return si.year === ONLY_YEAR; }
+  function yearOk(y) { return y != null && y !== '' && isFinite(Number(y)) && Number(y) >= MIN_YEAR; }
+  function is2026(p) { if (!p) return false; var si = seasonInfo(p); return yearOk(si.year); }
   function allProfiles() { return state.server.concat(state.local, state.cloud || [], state.demo).filter(is2026); }
   function getProfile(id) { var a = allProfiles(); for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
   function score(axis, v) { if (v == null || !isFinite(v)) return null; return clamp01((v - axis.min) / (axis.max - axis.min)); }
@@ -374,7 +375,7 @@
     return out;
   }
 
-  // 只保留 2026：清掉本机里所有非 2026 年的旧档案（连带照片），并回写本地存储
+  // 只保留 2024 年及以后：清掉本机里更早年份的旧档案（连带照片），并回写本地存储
   function purgeNon2026() {
     var drop = {};
     var kept = state.local.filter(function (p) { if (p && is2026(p)) return true; if (p) drop[p.id] = 1; return false; });
@@ -730,6 +731,7 @@
     str = String(str || '');
     var year = null, code = '';
     var my = /(20\d{2})/.exec(str); if (my) year = parseInt(my[1], 10);
+    if (year == null) { var my2 = /(?:^|\D)(2[0-9])\s*[Ss]\s*[1-5](?!\d)/.exec(str); if (my2) year = 2000 + parseInt(my2[1], 10); }
     var mc = /[Ss]\s*([1-5])(?!\d)/.exec(str) || /第?\s*([1-5])\s*赛\s*季/.exec(str) || /(?:赛季|季)\s*([1-5])(?!\d)/.exec(str);
     if (mc) code = 'S' + mc[1];
     return { year: year, code: code };
@@ -1008,7 +1010,7 @@
       '<div>再叠加三项修正：<span>首杀修正 = (首杀率% − 10) × 0.02（封顶 ±0.10；没填首杀率时用 首杀数 ÷ (场次×21 回合) 估算）</span><span>残局修正 = (残局数 ÷ 场次 − 0.35) × 0.15（封顶 ±0.08）</span><span>多杀修正 = (多杀回合% − 5) × 0.015（封顶 ±0.06；多杀率由 3/4/5 杀数 ÷ 回合估算）</span>哪项没数据就按 0 计、不扣分。</div>' +
       '<div>段位附加分（只加不减）：按 5E 优先排位段位从低到高折算档位 D=0、C=1 … A=3 … S=4、SS=5、SSS=6（C+/B+/A+ 各加 1/3 档，+ 可到 ++；2025 的 S+ 算 4.5 档；填天梯分则按 1000 分起每 350 分一档估算），每档 +0.025 Rating，封顶 +0.15（A 约 +0.075，S 约 +0.10，SSS +0.15）；段位越高对手越强，同样的数据含金量更高；没填段位按 0 计。</div>' +
       '<div>样本量：场次不足 20 场的，Rating 按「场次 ÷ 20」的比例向平均 1.00 收缩（综合分向 50 分收缩），防止一两把爆种霸榜。不计分的项：Rating 轴（平台综合值，不重复计分）、狙杀（已含在 KPR / ADR / IMPACT，且 HLTV 2.0 本身偏袒狙击手）、胜率（团队结果）、爆头率（打法风格）。</div>' +
-      '<div>最终 Rating = (HLTV 2.0 基础 + 首杀修正 + 残局修正 + 多杀修正 + 段位附加分) 经样本收缩；综合分 = 50 + (最终 Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进综合榜；RWS 只展示不计分；分项榜（场均首杀 / 残局 / 狙杀 / 击杀）全部按场均排（残局数、狙杀数、总击杀都 ÷ 场次），同样按赛季分开排；站点只保留 2026 赛季数据。</div>';
+      '<div>最终 Rating = (HLTV 2.0 基础 + 首杀修正 + 残局修正 + 多杀修正 + 段位附加分) 经样本收缩；综合分 = 50 + (最终 Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进综合榜；RWS 只展示不计分；分项榜（场均首杀 / 残局 / 狙杀 / 击杀）全部按场均排（残局数、狙杀数、总击杀都 ÷ 场次），同样按赛季分开排；站点只保留 2024 年及以后赛季的数据。</div>';
   }
 
   function renderRecent() {
@@ -1328,10 +1330,10 @@
       rows.forEach(function (r, i) { if (actKey === r.seasonKey && an === String(r.name || '').trim().toLowerCase() && !myRank) myRank = i + 1; });
     }
     if (hint) hint.textContent = rows.length
-      ? (curLabel + (isAll ? '（全部赛季拉通，每人每赛季单独排名）' : ' 赛季榜') + ' · ' + mLabel + ' · ' + rows.length + ' 条上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · ' + metricDesc(metric) + ' · ' + (isAll ? '不跨赛季综合，每个赛季各占一行；同赛季重复照片/相同数据只算一条' : '按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数') + ' · 只保留 2026 赛季数据')
+      ? (curLabel + (isAll ? '（全部赛季拉通，每人每赛季单独排名）' : ' 赛季榜') + ' · ' + mLabel + ' · ' + rows.length + ' 条上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · ' + metricDesc(metric) + ' · ' + (isAll ? '不跨赛季综合，每个赛季各占一行；同赛季重复照片/相同数据只算一条' : '按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数') + ' · 只保留 2024 年及以后赛季数据')
       : '';
     if (!rows.length) {
-      var emptyTxt = metric === 'comp' ? '这里还没有能上榜的 2026 档案（综合分需要 KPR / 存活率 / ADR / KAST / IMPACT 五项齐全才进榜）'
+      var emptyTxt = metric === 'comp' ? '这里还没有能上榜的 2024 年及以后档案（综合分需要 KPR / 存活率 / ADR / KAST / IMPACT 五项齐全才进榜）'
         : '这个赛季还没有「' + mLabel + '」数据（' + (metric === 'fkrAvg' ? '需要截图里的首杀数和场次' : metric === 'killAvg' ? '需要场均击杀和场次' : metric === 'awpAvg' ? '需要截图里的狙杀数和场次' : '需要截图里的残局数和场次') + '，重新识别 5E 截图或手动补填即可）';
       box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">' + esc(emptyTxt) + '</div>'; return;
     }
@@ -1648,7 +1650,7 @@
       if (pss.code && !ext.seasonCode) ext.seasonCode = pss.code;
     }
     var chkYear = ext.year != null && ext.year !== '' ? Number(ext.year) : (si.year || null);
-    if (chkYear !== ONLY_YEAR) { toast('现在只保留 2026 年的数据，赛季请填 2026 S1–S5'); return; }
+    if (!yearOk(chkYear)) { toast('只保留 2024 年及以后的数据，赛季请填「2024 S1」~「2026 S5」这种格式'); return; }
     var editP = state.editingId ? getProfile(state.editingId) : null;
     if (editP && isMine(editP)) {
       editP.name = name; editP.source = $('fSource').value; editP.updated = new Date().toISOString();
@@ -2204,7 +2206,7 @@
             var p = buildBatchProfile(parsed, nm);
             if (!is2026(p)) {
               fail++;
-              lines.push('✗ ' + label + '：' + nm + ' 不是 2026 赛季（' + seasonBucketOf(p).label + '），只保留 2026 数据，已跳过');
+              lines.push('✗ ' + label + '：' + nm + ' 不是 2024 年及以后的赛季（' + seasonBucketOf(p).label + '），已跳过');
               return;
             }
             var bk = seasonBucketOf(p);
@@ -2260,7 +2262,7 @@
       p.owner = state.me || null;
       var valid = AXES.filter(function (a) { return p.raw[a.key] != null; }).length;
       if (valid < 3) throw new Error('六维不足 3 项');
-      if (!is2026(p)) throw new Error('只接受 2026 赛季的档案（赛季写成 2026 S1–S5）');
+      if (!is2026(p)) throw new Error('只接受 2024 年及以后的档案（赛季写成 2024 S1 / 2025 S4 / 2026 S5 这种格式）');
       p.updated = new Date().toISOString();
       state.local.push(p); state.activeId = p.id; state.compareId = null;
       saveLS(); closeModal(); renderAll();

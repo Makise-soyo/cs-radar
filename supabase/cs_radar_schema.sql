@@ -1,5 +1,5 @@
 -- =====================================================================
--- CS 雷达 · Supabase 后端初始化脚本（v24，只需执行一次；可重复执行，不会删已有数据）
+-- CS 雷达 · Supabase 后端初始化脚本（v26，只需执行一次；可重复执行，不会删已有数据）
 --
 -- 用法：Supabase Dashboard → SQL Editor → 整段粘贴 → Run。
 -- 说明：
@@ -9,7 +9,7 @@
 --   · 账号：昵称（唯一）+ 口令（bcrypt 散列存库，不存明文）；第一个注册的账号是站长（admin），
 --     站长可以删除任何人的档案；其他人只能改 / 删自己名下的档案；
 --   · 档案：整份档案 JSON 存在 csr_profiles.data；照片（压缩后的头像）存在 csr_photos.data；
---   · 只接受 2026 赛季的档案（服务端兜底校验 ext.year = 2026 或赛季含 2026）。
+--   · 只接受 2024 年及以后赛季的档案（服务端兜底校验 ext.year，或赛季文本里的年份）。
 -- =====================================================================
 
 create extension if not exists pgcrypto with schema extensions;
@@ -195,12 +195,16 @@ begin
   v_name := btrim(coalesce(p_data->>'name', ''));
   if char_length(v_name) < 1 or char_length(v_name) > 24 then perform public.csr_err('昵称要 1~24 个字'); end if;
   if p_data->'raw' is null or jsonb_typeof(p_data->'raw') <> 'object' then perform public.csr_err('档案缺少 raw 数据'); end if;
-  -- 只收 2026
+  -- 只收 2024 年及以后（兼容 ext.year、'2025 S4' 以及 '25 S4' 这种两位年份写法）
   v_year := coalesce(p_data->'ext'->>'year', '');
   if v_year = '' then
-    v_year := substring(coalesce(p_data->'ext'->>'season', '') from '(20[0-9]{2})');
+    v_year := coalesce(substring(coalesce(p_data->'ext'->>'season', '') || ' ' || coalesce(p_data->>'note', '') from '(20[0-9]{2})'), '');
   end if;
-  if v_year is distinct from '2026' then perform public.csr_err('只保留 2026 赛季的数据'); end if;
+  if v_year = '' then
+    v_year := coalesce(substring(coalesce(p_data->'ext'->>'season', '') from '(2[0-9])[[:space:]]*[Ss][1-5]'), '');
+    if v_year <> '' then v_year := '20' || v_year; end if;
+  end if;
+  if v_year !~ '^20[0-9]{2}$' or v_year::int < 2024 then perform public.csr_err('只保留 2024 年及以后的赛季数据'); end if;
   if pg_column_size(p_data) > 150000 then perform public.csr_err('档案数据太大'); end if;
 
   v_data := p_data - 'id' - 'local' - 'cloudId' - 'ownerName' - 'owner' - 'client_key';
