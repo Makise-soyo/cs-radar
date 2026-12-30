@@ -1,2 +1,2 @@
-# CS 雷达 v3 整包（OCR 读昵称/赛季 + 全年数据图 S1–S5，不含 .github / _ingest）
-https://aka.doubaocdn.com/s/d1phcVMj1H => @tar
+# CS 雷达 v4 整包（六维换成 5E 同水平均值六格：ADR/Rating/RWS(起点9)/KPR/IMPACT/存活率；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/9GZbfFd1AL => @tar
