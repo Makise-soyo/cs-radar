@@ -8,7 +8,7 @@
 <title>CS 雷达 · CS2 数据图</title>
 <meta name="description" content="CS2 选手数据图：左六维雷达环绕数值 + 右 ID / 段位排名，支持 5E 战绩自动拉取、截图识别或手动导入，朋友也能用，可导出 1600×900 数据图 PNG。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d10'/%3E%3Cpolygon points='16,4 26,10 26,22 16,28 6,22 6,10' fill='none' stroke='%23ff7a2f' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ff7a2f'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/style.css?v=10">
+<link rel="stylesheet" href="assets/style.css?v=11">
 </head>
 <body>
 
@@ -161,7 +161,7 @@
         <div class="hint-line">雷达六维照 BV1ChCRzQE4Q 那张数据图来，顺时针从顶部：<b>KPR / Surviving（存活率）/ ADR / KAST / Multi-kill（多杀回合 %）/ Rating</b>，至少填 3 项就能成图；<b>RWS</b> 画在雷达下面那条横条上（以 10 为起点，高于 10 往右绿、低于 10 往左红）。Multi-kill 没填时，如果存档里有 3/4/5 杀数和场次会自动算。</div>
       </div>
 
-      <form class="form" id="profForm" autocomplete="off">
+      <form class="form" id="profForm" autocomplete="off" novalidate>
         <div class="frow two">
           <label><span>昵称 *</span><input id="fName" type="text" maxlength="24" placeholder="比如：阿伟" required></label>
           <label><span>数据来源</span>
@@ -267,6 +267,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets/app.js?v=10"></script>
+<script src="assets/app.js?v=11"></script>
 </body>
 </html>
