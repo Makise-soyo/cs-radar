@@ -52,3 +52,10 @@ jobs:
             sleep 3
           done
           exit 1
+      - name: 同步 main → gh-pages（发布）
+        if: always()
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" origin/main:refs/heads/gh-pages
+          echo "gh-pages synced: $(git rev-parse --short origin/main)"
