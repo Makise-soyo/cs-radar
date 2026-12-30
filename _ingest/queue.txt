@@ -1,2 +1,2 @@
-# CS 雷达 v9 整包（新增账号：每人昵称+口令注册登录、自己的档案可编辑/删除、账号面板管理自己；OCR 增强：字母粘连/拆散容错、标签数字成对兜底、3杀带标签兜底、放宽 5E 布局识别门槛；资源版本 v=9 破缓存；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/XgsQ7DUjKJ => @tar
+# CS 雷达 v10 整包（v9 账号系统 + 编辑/删除 + OCR 增强；并修复：截图 OCR 没读到昵称时直接拿账号名当档案名保存；资源版本 v=10；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/MnFV9s1B6X => @tar
