@@ -829,8 +829,9 @@
       '<div>超过刻度封顶 100、低于封底 0；六维分数只用来画雷达图的形状。<span>雷达分数 = (数值 − 下限) ÷ (上限 − 下限) × 100</span></div>' +
       '<div>榜单「综合分」不用六维平均，照 HLTV Rating 2.0 公开近似公式加权（1.00 = 平均水平）：<span>Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×(1−存活率) + 0.2372×IMPACT + 0.0032×ADR + 0.1587</span></div>' +
       '<div>再叠加三项修正：<span>首杀修正 = (首杀率% − 10) × 0.02（封顶 ±0.10；没填首杀率时用 首杀数 ÷ (场次×21 回合) 估算）</span><span>残局修正 = (残局数 ÷ 场次 − 0.35) × 0.15（封顶 ±0.08）</span><span>多杀修正 = (多杀回合% − 5) × 0.015（封顶 ±0.06；多杀率由 3/4/5 杀数 ÷ 回合估算）</span>哪项没数据就按 0 计、不扣分。</div>' +
+      '<div>段位附加分（只加不减）：按 5E 优先排位段位从低到高折算档位 D=0、C=1 … A=3 … S=4、SS=5、SSS=6（C+/B+/A+ 各加 1/3 档，+ 可到 ++；2025 的 S+ 算 4.5 档；填天梯分则按 1000 分起每 350 分一档估算），每档 +0.025 Rating，封顶 +0.15（A 约 +0.075，S 约 +0.10，SSS +0.15）；段位越高对手越强，同样的数据含金量更高；没填段位按 0 计。</div>' +
       '<div>样本量：场次不足 20 场的，Rating 按「场次 ÷ 20」的比例向平均 1.00 收缩（综合分向 50 分收缩），防止一两把爆种霸榜。不计分的项：Rating 轴（平台综合值，不重复计分）、狙杀（已含在 KPR / ADR / IMPACT，且 HLTV 2.0 本身偏袒狙击手）、胜率（团队结果）、爆头率（打法风格）。</div>' +
-      '<div>最终 Rating = (HLTV 2.0 基础 + 首杀修正 + 残局修正 + 多杀修正) 经样本收缩；综合分 = 50 + (最终 Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进综合榜；RWS 只展示不计分；分项榜（场均首杀 / 残局 / 狙杀 / 击杀）全部按场均排（残局数、狙杀数、总击杀都 ÷ 场次），同样按赛季分开排；站点只保留 2026 赛季数据。</div>';
+      '<div>最终 Rating = (HLTV 2.0 基础 + 首杀修正 + 残局修正 + 多杀修正 + 段位附加分) 经样本收缩；综合分 = 50 + (最终 Rating − 1.00) × 100，封顶 0~100（1.00 刚好 50 分，1.15 约 65 分）；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进综合榜；RWS 只展示不计分；分项榜（场均首杀 / 残局 / 狙杀 / 击杀）全部按场均排（残局数、狙杀数、总击杀都 ÷ 场次），同样按赛季分开排；站点只保留 2026 赛季数据。</div>';
   }
 
   function renderRecent() {
@@ -900,6 +901,36 @@
     { key: 'killAvg',    label: '击杀' }
   ];
   function clampNum(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  // 段位 → 等级档位（5E 优先排位 2026：D < C < C+ < C++ < B < B+ < B++ < A < A+ < A++ < S < SS < SSS；2025 的 S+ 按 S 半档）
+  // 返回 0~6 的档位数字（越高段位越高），识别不了返回 null
+  function tierOfLevel(str) {
+    var s = String(str == null ? '' : str).toUpperCase().replace(/\s+/g, '');
+    if (!s) return null;
+    var star = /^(SSS|SS|S)(\d{1,2})?星?$/.exec(s);
+    if (star) {
+      var baseS = star[1] === 'SSS' ? 6 : star[1] === 'SS' ? 5 : 4;
+      var st = star[2] ? Math.min(2, parseInt(star[2], 10) / 20) : 0;   // S 段 0/20/40 星 → S/SS/SSS 的细分
+      return Math.min(6, baseS + st);
+    }
+    var m = /^(SSS|SS|S|A|B|C|D)(\+{0,2})$/.exec(s);
+    if (m) {
+      var base = { D: 0, C: 1, B: 2, A: 3, S: 4, SS: 5, SSS: 6 }[m[1]];
+      var plus = m[2].length * 0.33;
+      var t = base + plus;
+      if (m[1] === 'S' && plus) t = 4.5;   // S+ 按 S 上面半档
+      return Math.min(6, t);
+    }
+    if (/^\d{3,4}(\.\d+)?$/.test(s)) { var n = Number(s); return clampNum((n - 1000) / 350, 0, 6); }
+    return null;
+  }
+  function tierOfProfile(p) {
+    if (!p) return null;
+    var ex = extOf(p), elo = p.elo || {};
+    var cands = [elo.level, ex.grade, elo.value, ex.tier];
+    for (var i = 0; i < cands.length; i++) { var t = tierOfLevel(cands[i]); if (t != null) return t; }
+    return null;
+  }
+  // 段位附加分：每档 +0.025 Rating，封顶 +0.15（D=0，A≈+0.075，S≈+0.10，SSS=+0.15）
   function hltvRatingOf(raw) {
     if (!raw) return null;
     var need = ['kpr', 'surviving', 'adr', 'kast', 'impact'];
@@ -922,6 +953,7 @@
   //   首杀修正 = (首杀率% − 10) × 0.02，封顶 ±0.10（破点/开局价值）
   //   残局修正 = (残局数÷场次 − 0.35) × 0.15，封顶 ±0.08（残局终结能力）
   //   多杀修正 = (多杀回合% − 5) × 0.015，封顶 ±0.06（爆发力；多杀率由 3/4/5 杀数 ÷ 回合估算）
+  //   段位附加分 = 段位档位 × 0.025，封顶 +0.15（只加不减：段位越高对手越强，同样数据含金量越高；没填段位按 0）
   //   哪项没数据按 0 计不扣分；狙杀不单独加分（已含在 KPR/ADR/IMPACT，且 HLTV 2.0 本身偏袒狙击手）；胜率/爆头率属团队结果或打法风格，不计分
   //   样本不足 20 场：最终 Rating = 1 + (Rating − 1) × 场次/20，往平均 50 分收缩
   function ratingPartsOf(raw, extra) {
@@ -936,13 +968,15 @@
     var openAdj = fkr == null ? 0 : clampNum((fkr - FKR_BASE) * 0.02, -0.10, 0.10);
     var clutchAdj = cpm == null ? 0 : clampNum((cpm - CLUTCH_BASE) * 0.15, -0.08, 0.08);
     var multiAdj = multi == null ? 0 : clampNum((multi - MULTI_BASE) * 0.015, -0.06, 0.06);
-    openAdj = Math.round(openAdj * 1000) / 1000; clutchAdj = Math.round(clutchAdj * 1000) / 1000; multiAdj = Math.round(multiAdj * 1000) / 1000;
-    var bonus = Math.round((openAdj + clutchAdj + multiAdj) * 1000) / 1000;
+    var tier = extra.tier != null && extra.tier !== '' && isFinite(Number(extra.tier)) ? Number(extra.tier) : null;
+    var rankAdj = tier == null ? 0 : clampNum(tier, 0, 6) * 0.025;
+    openAdj = Math.round(openAdj * 1000) / 1000; clutchAdj = Math.round(clutchAdj * 1000) / 1000; multiAdj = Math.round(multiAdj * 1000) / 1000; rankAdj = Math.round(rankAdj * 1000) / 1000;
+    var bonus = Math.round((openAdj + clutchAdj + multiAdj + rankAdj) * 1000) / 1000;
     var rawFinal = base + bonus;
     var mMatch = extra.matches != null && extra.matches !== '' && isFinite(Number(extra.matches)) ? Number(extra.matches) : null;
     var conf = (mMatch != null && mMatch > 0 && mMatch < FULL_MATCHES) ? mMatch / FULL_MATCHES : 1;
     var finalR = 1 + (rawFinal - 1) * conf;
-    return { base: base, openAdj: openAdj, clutchAdj: clutchAdj, multiAdj: multiAdj, bonus: bonus, rawFinal: rawFinal, conf: conf, smallSample: conf < 1,
+    return { base: base, openAdj: openAdj, clutchAdj: clutchAdj, multiAdj: multiAdj, rankAdj: rankAdj, tier: tier, bonus: bonus, rawFinal: rawFinal, conf: conf, smallSample: conf < 1,
       final: finalR, fkr: fkr, clutchPerMatch: cpm, multi: multi };
   }
   function compositeOf(avgRaw, extra) {
@@ -1025,7 +1059,10 @@
       var gFkr = fkn ? fka / fkn : (fkM > 0 ? fkSum / (fkM * ROUNDS_PER_MATCH) * 100 : null);
       var gCpm = cM > 0 ? cSum / cM : null;
       var gMulti = muN ? Math.round(muA / muN * 100) / 100 : null;
-      var comp = compositeOf(avg, { fkr: gFkr, clutchPerMatch: gCpm, multi: gMulti, matches: hasM ? matches : null });
+      var tiers = [];
+      list.forEach(function (q) { var tq = tierOfProfile(q); if (tq != null) tiers.push(tq); });
+      var gTier = tiers.length ? Math.max.apply(null, tiers) : null;
+      var comp = compositeOf(avg, { fkr: gFkr, clutchPerMatch: gCpm, multi: gMulti, tier: gTier, matches: hasM ? matches : null });
       var mv = {
         fkrAvg: fkM > 0 ? Math.round(fkSum / fkM * 100) / 100 : null,
         fkrTotal: fkM > 0 ? fkSum : null,
@@ -1043,7 +1080,7 @@
       list.forEach(function (q) { var b2 = seasonBucketOf(q); if (!seenS[b2.key]) { seenS[b2.key] = 1; seasons.push({ key: b2.key, label: b2.label, rank: b2.rank }); } });
       seasons.sort(function (a, b) { return b.rank - a.rank; });
       rows.push({
-        name: g.name, comp: comp, avg: avg, mv: mv, matches: hasM ? matches : null, rep: rep,
+        name: g.name, comp: comp, avg: avg, mv: mv, tier: gTier, matches: hasM ? matches : null, rep: rep,
         seasonKey: bk.key, seasonLabel: bk.label, seasons: seasons,
         demo: list.every(function (q) { return q.demo; }),
         server: list.some(function (q) { return q.server; }),
@@ -1065,7 +1102,7 @@
     if (metric === 'clutchAvg') return '残局榜 = 残局数合计 ÷ 场次合计（按场均残局排，同分场次多在前）';
     if (metric === 'awpAvg') return '狙杀榜 = 狙杀数合计 ÷ 场次合计（按场均狙杀排，同分场次多在前）';
     if (metric === 'killAvg') return '击杀榜 = 总击杀数合计 ÷ 场次合计（按场均击杀排，同分场次多在前）';
-    return '综合分 = HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权）+ 首杀（±0.10）/ 残局（±0.08）/ 多杀（±0.06）修正，不足 20 场按场次比例向 50 分收缩 · Rating 轴不重复计分，核心五项缺一不进榜 · RWS 只展示不计分';
+    return '综合分 = HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权）+ 首杀（±0.10）/ 残局（±0.08）/ 多杀（±0.06）修正 + 段位附加分（每档 +0.025，封顶 +0.15），不足 20 场按场次比例向 50 分收缩 · Rating 轴不重复计分，核心五项缺一不进榜 · RWS 只展示不计分';
   }
   function metricBigSmall(r, metric) {
     var mv = r.mv || {};
@@ -1129,6 +1166,8 @@
       if (r.demo) tags += '<span class="pi-tag tdemo">示例</span>';
       if (r.server) tags += '<span class="pi-tag t5e">5E</span>';
       if (!r.demo && !r.server) tags += '<span class="pi-tag tw">' + esc(r.rep.source || '本机') + '</span>';
+      var tierTxt = (r.rep && r.rep.elo && r.rep.elo.level) ? String(r.rep.elo.level) : ((r.rep && extOf(r.rep).grade) ? String(extOf(r.rep).grade) : '');
+      if (tierTxt) tags += '<span class="pi-tag">段位 ' + esc(tierTxt) + '</span>';
       if (isAll) r.seasons.forEach(function (s) { tags += '<span class="pi-tag tseason">' + esc(s.label) + '</span>'; });
       if (r.count > 1) tags += '<span class="pi-tag">' + r.count + ' 条</span>';
       var stats;
@@ -1185,7 +1224,7 @@
     var bk = seasonBucketOf(p);
     var lines = [];
     lines.push('【CS 雷达】' + (p.name || '无名') + (season ? ' · ' + season : ''));
-    var pEx = { fkr: firstKillRateOf(p.raw || {}, extOf(p), p.matches), clutchPerMatch: clutchPerMatchOf(extOf(p), p.matches), multi: p.raw ? p.raw.multi : null, matches: p.matches };
+    var pEx = { fkr: firstKillRateOf(p.raw || {}, extOf(p), p.matches), clutchPerMatch: clutchPerMatchOf(extOf(p), p.matches), multi: p.raw ? p.raw.multi : null, tier: tierOfProfile(p), matches: p.matches };
     var comp = compositeOf(p.raw || {}, pEx);
     var pRp = ratingPartsOf(p.raw || {}, pEx);
     var nk = String(p.name || '').trim().toLowerCase();
@@ -1195,9 +1234,10 @@
     allRows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === nk && r.seasonKey === bk.key) allRank = allRank || (i + 1); });
     var head = [];
     if (comp != null && pRp) {
-      var adjTxt = pRp.bonus ? '，首杀/残局/多杀修正 ' + (pRp.bonus > 0 ? '+' : '') + pRp.bonus.toFixed(2) : '';
+      var adjTxt = pRp.bonus ? '，首杀/残局/多杀/段位修正 ' + (pRp.bonus > 0 ? '+' : '') + pRp.bonus.toFixed(2) : '';
       var smpTxt = pRp.smallSample ? '，场次不足 20 按 ' + Math.round(pRp.conf * 100) + '% 计入' : '';
-      head.push('综合 ' + comp.toFixed(1) + ' 分（HLTV 2.0 基础 ' + pRp.base.toFixed(2) + adjTxt + smpTxt + '）');
+      var lvTxt = (p.elo && p.elo.level) ? '，段位 ' + p.elo.level : (extOf(p).grade ? '，段位 ' + extOf(p).grade : '');
+      head.push('综合 ' + comp.toFixed(1) + ' 分（HLTV 2.0 基础 ' + pRp.base.toFixed(2) + adjTxt + smpTxt + lvTxt + '）');
     }
     if (rank) head.push(bk.label + ' 赛季榜第 ' + rank + ' 名');
     if (allRank) head.push('总排名第 ' + allRank + ' 名');
@@ -1412,6 +1452,8 @@
     var ext = {};
     if (state.pendingExt && typeof state.pendingExt === 'object') Object.keys(state.pendingExt).forEach(function (k) { if (state.pendingExt[k] != null) ext[k] = state.pendingExt[k]; });
     ['kpr', 'surviving', 'impact'].forEach(function (k) { if (raw[k] != null) ext[k] = raw[k]; });
+    var lvInput = $('fLevel') ? $('fLevel').value.trim() : '';
+    if (lvInput) ext.grade = lvInput.toUpperCase(); else delete ext.grade;
     if (raw.multi == null) { var mCalc = multiFromExt(ext, mMatches, raw.kpr); if (mCalc != null) raw.multi = mCalc; }
     if (raw.kd == null && ext.avgKill && ext.avgDeath) raw.kd = Math.round(ext.avgKill / ext.avgDeath * 100) / 100;
     if (raw.surviving == null) { var dsS = deriveSurviving(raw, ext); if (dsS != null) raw.surviving = dsS; }
@@ -1439,7 +1481,7 @@
       editP.name = name; editP.source = $('fSource').value; editP.updated = new Date().toISOString();
       editP.matches = mMatches; editP.winRate = num($('fWin').value);
       editP.raw = raw; editP.note = $('fNote').value.trim(); editP.ext = ext;
-      editP.elo = $('fLevel').value.trim() ? { level: $('fLevel').value.trim(), value: null } : null;
+      editP.elo = lvInput ? { level: lvInput, value: null } : null;
       state.pendingExt = null; state.editingId = null; state.activeId = editP.id;
       saveLS(); closeModal(); renderAll();
       toast('已保存「' + name + '」的修改');
@@ -1450,7 +1492,7 @@
       name: name, source: $('fSource').value, updated: new Date().toISOString(),
       matches: mMatches, winRate: num($('fWin').value),
       raw: raw, recent: [], note: $('fNote').value.trim(), local: true, ext: ext, owner: state.me,
-      elo: $('fLevel').value.trim() ? { level: $('fLevel').value.trim(), value: null } : null
+      elo: lvInput ? { level: lvInput, value: null } : null
     };
     state.pendingExt = null;
     state.local.push(p); state.activeId = p.id; state.compareId = null;
@@ -1541,6 +1583,9 @@
       if (sm2) { out.season = 'S' + sm2[1]; out.seasonCode = 'S' + sm2[1]; }
     }
     var mmd = /(优先排位|优先匹配|对战匹配|天梯|完美排位)/.exec(t.replace(/\s+/g, '')); if (mmd) out.mode = mmd[1];
+    // 段位（截图里带「段位：A+」「等级 A」这类字样时读；没标签不乱猜）
+    var gv = grabStr([/(?:段位|排位等级|天梯等级|等级)\s*[::]?\s*(SSS|SS|S\+?|[DCBA]\+{0,2})(?![A-Za-z])/i], t);
+    if (gv) out.grade = gv.toUpperCase();
 
     out.adr = grab([/(?:ADR|Adr|平均伤害|场均伤害|回合伤害)[^\d\n]{0,10}(\d{1,3}(?:\.\d{1,2})?)/i], t);
     out.hs = grab([/(?:HS\s*%?|爆头率|爆头)[^\d\n]{0,10}(\d{1,3}(?:\.\d{1,2})?)/i], t);
@@ -1868,6 +1913,7 @@
       ['adr', 'rating', 'rws', 'kpr', 'surviving', 'impact', 'kast', 'hs', 'kd', 'apr', 'fkr', 'winRate', 'matches'].forEach(function (k) {
         if (parsed[k] != null) { fields[k] = parsed[k]; filled.push(k); }
       });
+      if (parsed.grade) { fields.level = parsed.grade; filled.push('grade'); }
       if (parsed.name && !$('fName').value.trim()) { fields.name = parsed.name; filled.push('nick'); }
       if (parsed.season) { fields.season = parsed.season; filled.push('season'); }
       if (!$('fSource').value || $('fSource').value === '手动') fields.source = '截图识别';
@@ -1922,11 +1968,13 @@
       if (pss.year && ext.year == null) ext.year = pss.year;
       if (pss.code && !ext.seasonCode) ext.seasonCode = pss.code;
     }
+    var gradeV = parsed.grade || parsed.level || ext.grade || null;
+    if (gradeV) ext.grade = String(gradeV).toUpperCase();
     return {
       id: 'loc:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       name: name, source: '截图识别', updated: new Date().toISOString(),
       matches: matches, winRate: parsed.winRate != null ? Number(parsed.winRate) : null,
-      raw: raw, recent: [], note: '', local: true, ext: ext, owner: state.me, elo: null
+      raw: raw, recent: [], note: '', local: true, ext: ext, owner: state.me, elo: gradeV ? { level: String(gradeV).toUpperCase(), value: null } : null
     };
   }
   function isDupProfile(p) {
@@ -2149,6 +2197,7 @@
       ['adr', 'rating', 'rws', 'kpr', 'surviving', 'impact', 'kast', 'hs', 'kd', 'apr', 'fkr', 'winRate', 'matches', 'name', 'season'].forEach(function (k) {
         if (state.ocrParsed[k] != null) { f[k] = state.ocrParsed[k]; n++; }
       });
+      if (state.ocrParsed.grade) { f.level = state.ocrParsed.grade; n++; }
       state.pendingExt = (state.ocrParsed.ext && typeof state.ocrParsed.ext === 'object') ? state.ocrParsed.ext : null;
       if (!f.source) f.source = '截图识别';
       fillForm(f); toast(n ? '已填入 ' + n + ' 项' : '没有可填的项');
@@ -2171,7 +2220,18 @@
     $('linkApply').href = 'https://github.com/' + REPO + '/issues/new?title=' + encodeURIComponent('【收录】我的 5E 数据') + '&body=' + body;
   }
 
+  var DATA_EPOCH = 'reset-v23';
+  function resetDataOnce() {
+    try {
+      if (localStorage.getItem('csradar.epoch') === DATA_EPOCH) return;
+      localStorage.removeItem(LS_KEY);
+      localStorage.removeItem(PHOTO_KEY);
+      localStorage.removeItem('csradar.photoHash.v1');
+      localStorage.setItem('csradar.epoch', DATA_EPOCH);
+    } catch (e) {}
+  }
   function init() {
+    resetDataOnce();
     bind();
     renderBench();
     loadLS();
@@ -2188,5 +2248,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, hltvRatingOf: hltvRatingOf, ratingPartsOf: ratingPartsOf, purgeNon2026: purgeNon2026, is2026: is2026, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, boardRowsOf: boardRowsOf, allBoardRows: allBoardRows, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
+  window.CSRadar = { AXES: AXES, hltvRatingOf: hltvRatingOf, ratingPartsOf: ratingPartsOf, tierOfLevel: tierOfLevel, tierOfProfile: tierOfProfile, purgeNon2026: purgeNon2026, is2026: is2026, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, boardRowsOf: boardRowsOf, allBoardRows: allBoardRows, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
 })();
