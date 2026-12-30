@@ -1,2 +1,2 @@
-# CS 雷达 v5 整包（六维照 BV1ChCRzQE4Q：KPR/Surviving/ADR/KAST/Multi-kill/Rating；底部条换成 RWS 起点 10；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/cnN7ngoVze => @tar
+# CS 雷达 v6 整包（新增榜单：所有档案昵称合并→六维各自折 0~100 取平均得综合分，≥3 项才上榜；同名多赛季取均值，点行切档案；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/cFZMxv1wHL => @tar
