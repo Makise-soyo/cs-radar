@@ -1828,8 +1828,25 @@
       if (sm2) { out.season = 'S' + sm2[1]; out.seasonCode = 'S' + sm2[1]; }
     }
     var mmd = /(优先排位|优先匹配|对战匹配|天梯|完美排位)/.exec(t.replace(/\s+/g, '')); if (mmd) out.mode = mmd[1];
-    // 段位（截图里带「段位：A+」「等级 A」这类字样时读；没标签不乱猜）
-    var gv = grabStr([/(?:段位|排位等级|天梯等级|等级)\s*[::]?\s*(SSS|SS|S\+?|[DCBA]\+{0,2})(?![A-Za-z])/i], t);
+    // 段位（截图里带「段位：A+」「等级 A」「优先排位 B+」这类字样时读；没标签不乱猜）
+    var gv = grabStr([
+      /(?:段位|排位等级|天梯等级|等级|当前段位)\s*[::]?\s*(SSS|SS|S\+?|[DCBA]\+{0,2})(?![A-Za-z])/i,
+      /(?:优先排位|排位|天梯)\s*(?:分段|段位)?\s*[::]?\s*(SSS|SS|S\+?|[DCBA]\+{0,2})(?![A-Za-z])/i
+    ], t);
+    // 截图里段位徽章单独占一行（只有「A+」「S」「B」或「S 23星」）也认
+    if (!gv) {
+      var gLines = t.split(/\n/);
+      for (var gi = 0; gi < gLines.length; gi++) {
+        var gl = String(gLines[gi] || '').trim().replace(/\s+/g, ' ');
+        var gm = /^(SSS|SS|S\+?|[DCBA]\+{0,2})(?:\s*\d{1,2}\s*星)?$/.exec(gl);
+        if (gm) { gv = gm[0].replace(/\s*\d{1,2}\s*星/, '').replace(/\s+/g, ''); break; }
+      }
+    }
+    // 截图里只给天梯分（「天梯 1680」「优先排位 2450 分」）→ 存成数字段位，按赛季官方区间换算
+    if (!gv) {
+      var gs = grab([/(?:天梯分?|优先排位分?|排位分|ELO分?)\s*[::]?\s*(\d{3,4})(?!\d)/i], t);
+      if (gs != null && Number(gs) >= 500 && Number(gs) <= 5000) gv = String(Math.round(Number(gs)));
+    }
     if (gv) out.grade = gv.toUpperCase();
 
     out.adr = grab([/(?:ADR|Adr|平均伤害|场均伤害|回合伤害)[^\d\n]{0,10}(\d{1,3}(?:\.\d{1,2})?)/i], t);
