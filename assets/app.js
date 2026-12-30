@@ -138,6 +138,20 @@
     state.pendingExt = (e && typeof e === 'object') ? e : null;
   }
 
+  // 存活率反推：存活率 = 1 − 每回合阵亡；每回合阵亡 = KPR ÷ K/D（K/D = 场均击杀 ÷ 场均死亡）
+  // （5E 的存活率偶尔 OCR 认不出，KPR 和 K/D 一般能稳定读出，反推误差约 ±0.01）
+  function deriveSurviving(raw, ext) {
+    raw = raw || {}; ext = ext || {};
+    var kpr = raw.kpr != null ? Number(raw.kpr) : null;
+    if (kpr == null || !(kpr > 0.05 && kpr < 2.5)) return null;
+    var kd = raw.kd != null ? Number(raw.kd) : null;
+    if (kd == null && ext.avgKill && ext.avgDeath) kd = Number(ext.avgKill) / Number(ext.avgDeath);
+    if (kd == null || !(kd > 0.2 && kd < 5)) return null;
+    var sv = 1 - kpr / kd;
+    if (!(sv >= 0.05 && sv <= 0.95)) return null;
+    return Math.round(sv * 100) / 100;
+  }
+
   // 多杀回合 % =（3杀 + 4杀 + 5杀）÷ 总回合；总回合 ≈ 场均击杀 × 场次 ÷ KPR
   function multiFromExt(ext, matches, kpr) {
     if (!ext || ext.mk3 == null || !matches || !ext.avgKill || !kpr) return null;
@@ -167,6 +181,7 @@
     });
     if (out.raw.multi == null) { var mm = multiFromExt(out.ext, out.matches, out.raw.kpr); if (mm != null) out.raw.multi = mm; }
     if (out.raw.kd == null && out.ext.avgKill && out.ext.avgDeath) out.raw.kd = Math.round(out.ext.avgKill / out.ext.avgDeath * 100) / 100;
+    if (out.raw.surviving == null) { var dsN = deriveSurviving(out.raw, out.ext); if (dsN != null) { out.raw.surviving = dsN; out.ext.surviving = dsN; } }
     if (out.raw.apr == null && out.ext.avgAssist != null && out.ext.avgKill && out.raw.kpr) {
       var rdsN = Number(out.ext.avgKill) / Number(out.raw.kpr);
       if (rdsN > 0) out.raw.apr = Math.round(Number(out.ext.avgAssist) / rdsN * 100) / 100;
@@ -1094,6 +1109,7 @@
     ['kpr', 'surviving', 'impact'].forEach(function (k) { if (raw[k] != null) ext[k] = raw[k]; });
     if (raw.multi == null) { var mCalc = multiFromExt(ext, mMatches, raw.kpr); if (mCalc != null) raw.multi = mCalc; }
     if (raw.kd == null && ext.avgKill && ext.avgDeath) raw.kd = Math.round(ext.avgKill / ext.avgDeath * 100) / 100;
+    if (raw.surviving == null) { var dsS = deriveSurviving(raw, ext); if (dsS != null) raw.surviving = dsS; }
     if (raw.apr == null && ext.avgAssist != null && ext.avgKill && raw.kpr) {
       var rdsS = Number(ext.avgKill) / Number(raw.kpr);
       if (rdsS > 0) raw.apr = Math.round(Number(ext.avgAssist) / rdsS * 100) / 100;
@@ -1247,7 +1263,7 @@
       function applyLabelVal(rawLabel, val) {
         if (!isFinite(val)) return;
         var k = fixTok(String(rawLabel || '').toUpperCase().replace(/[^A-Z0-9\u4e00-\u9fa5]/g, ''));
-        if (/SURV|SURU|存活|生存/.test(k)) { var sv = val > 1 ? val / 100 : val; if (out.surviving == null && sv >= 0.05 && sv <= 1) out.surviving = Math.round(sv * 1000) / 1000; return; }
+        if (/SURV|SURU|S[UVW]R|5URV|SURW|存活|生存/.test(k)) { var sv = val > 1 ? val / 100 : val; if (out.surviving == null && sv >= 0.05 && sv <= 1) out.surviving = Math.round(sv * 1000) / 1000; return; }
         if (/KAST|KA5T|不白给/.test(k)) { if (out.kast == null && val > 10 && val <= 100) out.kast = val; return; }
         if (/IMPAC/.test(k)) { if (out.impact == null && val >= 0.2 && val <= 3) out.impact = val; return; }
         if (/KPR/.test(k)) { if (out.kpr == null && val >= 0.05 && val <= 2.5) out.kpr = val; return; }
@@ -1277,7 +1293,7 @@
         if (isFinite(v) && ok(v)) set(v);
       }
       if (out.adr == null) flat('ADR|A[OD][RB]', function (v) { return v >= 5 && v <= 400; }, function (v) { out.adr = v; });
-      if (out.surviving == null) flat('SURV\\w*|存活率?|生存率?', function (v) { var s = v > 1 ? v / 100 : v; return s >= 0.05 && s <= 1; }, function (v) { out.surviving = v > 1 ? Math.round(v) / 100 : v; });
+      if (out.surviving == null) flat('S[UVW0O]R[VW]?[A-Z0-9]*|SURV\\w*|5URV\\w*|存活率?|生存率?|存活', function (v) { var s = v > 1 ? Math.round(v) / 100 : v; return s >= 0.05 && s <= 1; }, function (v) { out.surviving = v > 1 ? Math.round(v) / 100 : v; });
       if (out.kast == null) flat('KAST|KA5T|不白给率?', function (v) { return v > 20 && v <= 100; }, function (v) { out.kast = v; });
       if (out.kpr == null) flat('KPR', function (v) { return v >= 0.05 && v <= 2.5; }, function (v) { out.kpr = v; });
       if (out.multi == null) flat('MULTI[\\s-]?KILL|多杀回合率?', function (v) { return v >= 0.5 && v <= 40; }, function (v) { out.multi = v; });
@@ -1294,7 +1310,7 @@
       var adr2 = grab([/ADR\s*(\d{1,3}(?:\.\d{1,2})?)/i], t); if (adr2 != null) out.adr = adr2;
       var kpr = grab([/KPR\s*(\d(?:\.\d{1,2})?)/i], t); if (kpr == null) kpr = grab([/KPR\s*(\d(?:\.\d{1,2})?)/i], tl);
       var imp = grab([/(?:IMPACT|1MPACT|IMPAC)\s*(\d(?:\.\d{1,2})?)/i], t); if (imp == null) imp = grab([/(?:IMPACT|1MPACT|IMPAC)\s*(\d(?:\.\d{1,2})?)/i], tl);
-      var surv = grab([/surv\w*\s*(\d(?:\.\d{1,3})?)/i], t); if (surv == null) surv = grab([/surv\w*\s*(\d(?:\.\d{1,3})?)/i], tl);
+      var surv = grab([/(?:surv\w*|s[uvw]rv\w*|5urv\w*|存活率?)\s*[:：]?\s*(\d(?:\.\d{1,3})?)/i], t); if (surv == null) surv = grab([/(?:surv\w*|s[uvw]rv\w*|5urv\w*|存活率?)\s*[:：]?\s*(\d(?:\.\d{1,3})?)/i], tl);
       if (kpr != null) { ext.kpr = kpr; out.kpr = kpr; }
       if (imp != null) { ext.impact = imp; out.impact = imp; }
       if (surv != null) { ext.surviving = surv; out.surviving = surv; }
@@ -1378,6 +1394,17 @@
       if (Object.keys(ext).length) out.ext = ext;
     }
 
+    // 存活率兜底：OCR 没认出来时，用 KPR 与 K/D（或场均杀/死）反推
+    if (out.surviving == null) {
+      if (out.kd == null) {
+        var dk0 = grab([/(?:场均击杀|平均击杀)[^\d\n]{0,10}(\d{1,2}(?:\.\d{1,2})?)/], t);
+        var dd0 = grab([/(?:场均死亡|平均阵亡|平均死亡)[^\d\n]{0,10}(\d{1,2}(?:\.\d{1,2})?)/], t);
+        if (dk0 != null && dd0) out.kd = Math.round(dk0 / dd0 * 100) / 100;
+      }
+      var dsP = deriveSurviving(out, out.ext || {});
+      if (dsP != null) { out.surviving = dsP; if (out.ext && typeof out.ext === 'object') out.ext.surviving = dsP; }
+    }
+
     // 范围校验
     if (out.hs != null && out.hs > 100) out.hs = null;
     if (out.kast != null && out.kast > 100) out.kast = null;
@@ -1420,6 +1447,57 @@
     });
   }
 
+  // 第二套预处理：灰度 + 增强对比 + 放得更大（第一遍缺字段时补识别）
+  function preprocessImageAlt(file) {
+    return new Promise(function (res) {
+      try {
+        var img = new Image();
+        var u = URL.createObjectURL(file);
+        img.onload = function () {
+          try {
+            var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+            var k = Math.max(1.6, Math.min(2.4, 2000 / Math.max(1, w)));
+            var cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+            var x = cv.getContext('2d');
+            x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+            x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+            x.drawImage(img, 0, 0, cv.width, cv.height);
+            try {
+              var id = x.getImageData(0, 0, cv.width, cv.height), d = id.data, i;
+              for (i = 0; i < d.length; i += 4) {
+                var g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                g = g < 110 ? g * 0.6 : (g > 170 ? Math.min(255, 170 + (g - 170) * 1.25) : g);
+                d[i] = d[i + 1] = d[i + 2] = g;
+              }
+              x.putImageData(id, 0, 0);
+            } catch (e2) { /* 跨域/污染画布则跳过增强，直接用放大图 */ }
+            URL.revokeObjectURL(u);
+            cv.toBlob(function (b) { res(b || file); }, 'image/png');
+          } catch (e) { URL.revokeObjectURL(u); res(file); }
+        };
+        img.onerror = function () { URL.revokeObjectURL(u); res(file); };
+        img.src = u;
+      } catch (e) { res(file); }
+    });
+  }
+
+  var OCR_CORE7 = ['kpr', 'surviving', 'adr', 'kast', 'impact', 'rating', 'rws'];
+  function coreMissing(p) { return OCR_CORE7.filter(function (k) { return !p || p[k] == null; }); }
+  function mergeParsed(a, b) {
+    // 第一遍优先；缺的字段（含附加数据 ext）用第二遍补齐
+    var out = {};
+    Object.keys(a || {}).forEach(function (k) { out[k] = a[k]; });
+    Object.keys(b || {}).forEach(function (k) {
+      if (k === 'ext') return;
+      if ((out[k] == null || out[k] === '') && b[k] != null && b[k] !== '') out[k] = b[k];
+    });
+    if (b && b.ext && typeof b.ext === 'object') {
+      out.ext = (out.ext && typeof out.ext === 'object') ? out.ext : {};
+      Object.keys(b.ext).forEach(function (k) { if (out.ext[k] == null && b.ext[k] != null) out.ext[k] = b.ext[k]; });
+    }
+    return out;
+  }
+
   function runOcr(file) {
     if (!file) return;
     if (state.ocrBusy) return;
@@ -1428,13 +1506,28 @@
     $('ocrImg').src = url; $('ocrPreview').hidden = false;
     $('ocrBar').hidden = false; $('ocrBarFill').style.width = '0%'; $('ocrStatus').textContent = '准备中…';
     $('ocrOut').hidden = true;
+    var workerRef = null;
     ensureOcrWorker().then(function (w) {
+      workerRef = w;
       return preprocessImage(file).then(function (blob) { return w.recognize(blob); });
     }).then(function (res) {
       var text = (res && res.data && res.data.text) || '';
+      var parsed = parseOcr(text);
+      var miss1 = coreMissing(parsed);
+      if (!miss1.length) return { text: text, parsed: parsed };
+      // 第一遍缺核心字段 → 第二遍（灰度+对比增强+更大）补识别
+      $('ocrStatus').textContent = '再识别一遍补齐（缺：' + miss1.join(' / ') + '）…';
+      $('ocrBarFill').style.width = '55%';
+      return preprocessImageAlt(file).then(function (blob2) { return workerRef.recognize(blob2); }).then(function (res2) {
+        var text2 = (res2 && res2.data && res2.data.text) || '';
+        var parsed2 = parseOcr(text2);
+        return { text: text + (text2.trim() ? '\n\n—— 第二遍 ——\n' + text2 : ''), parsed: mergeParsed(parsed, parsed2) };
+      }).catch(function () { return { text: text, parsed: parsed }; });
+    }).then(function (rr) {
+      var text = rr.text || '';
       $('ocrText').textContent = text.trim() || '（没有识别到文字）';
       $('ocrOut').hidden = false;
-      var parsed = parseOcr(text);
+      var parsed = rr.parsed;
       state.ocrParsed = parsed;
       var filled = [];
       var fields = {};
