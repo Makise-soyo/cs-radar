@@ -1,2 +1,2 @@
-# CS 雷达 v19 整包（榜单：总排名改为每人每赛季单独一行不跨赛季平均；综合分改用 HLTV Rating 2.0 公开近似加权公式（KAST/KPR/存活率/IMPACT/ADR，1.00=平均→50 分），Rating 轴不重复计分，五项缺一不进榜；复制战绩带 HLTV Rating；刻度说明/README 同步；资源版本 v=19；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/XdoTK5kl49 => @tar
+# CS 雷达 v20 整包（站点只保留 2026 赛季数据：清空示例 2025、加载时自动清除本机 2025 旧档及照片、保存/OCR批量/JSON导入拒收非 2026、赛季快捷只留 2026 S1–S5；综合分在 HLTV Rating 2.0 近似分上叠加首杀/残局修正（首杀率基准 10% × 0.02 封顶 ±0.10，残局基准 0.35/场 × 0.15 封顶 ±0.08，缺数据不扣分）；刻度说明/复制战绩/README 同步；资源版本 v=20；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/HgTenIV8XZ => @tar
