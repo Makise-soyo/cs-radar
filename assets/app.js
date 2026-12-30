@@ -742,11 +742,98 @@
     box.innerHTML = pills.map(function (h) { return '<span class="pill">' + h + '</span>'; }).join('');
   }
 
+  // ---------- 榜单（把所有人档案按昵称合并后按六维综合分排名） ----------
+  function compositeOf(avgRaw) {
+    var sum = 0, n = 0;
+    AXES.forEach(function (a) {
+      var v = avgRaw ? avgRaw[a.key] : null;
+      if (v != null && v !== '' && isFinite(Number(v))) { var s = score(a, Number(v)); if (s != null) { sum += s; n++; } }
+    });
+    if (n < 3) return null;
+    return Math.round(sum / n * 1000) / 10;
+  }
+  function boardOf() {
+    var map = {}, order = [];
+    allProfiles().forEach(function (p) {
+      if (!p) return;
+      var k = String(p.name || '').trim().toLowerCase();
+      if (!k) return;
+      if (!map[k]) { map[k] = { name: p.name, list: [] }; order.push(k); }
+      map[k].list.push(p);
+    });
+    var rows = [];
+    order.forEach(function (k) {
+      var g = map[k], list = g.list, avg = {};
+      AXES.forEach(function (a) {
+        var s = 0, n = 0;
+        list.forEach(function (q) { var v = q.raw ? q.raw[a.key] : null; if (v != null && isFinite(Number(v))) { s += Number(v); n++; } });
+        if (n) avg[a.key] = Math.round(s / n * 100) / 100;
+      });
+      var comp = compositeOf(avg);
+      if (comp == null) return;
+      var matches = 0, hasM = false;
+      list.forEach(function (q) { if (q.matches != null && isFinite(Number(q.matches))) { matches += Number(q.matches); hasM = true; } });
+      var rep = list.slice().sort(function (a, b) { return String(b.updated || '').localeCompare(String(a.updated || '')); })[0];
+      var seasons = [], seen = {};
+      list.forEach(function (q) {
+        var si = seasonInfo(q);
+        var lb = ((si.year ? String(si.year).slice(2) + ' ' : '') + (si.code || '')).trim();
+        if (lb && !seen[lb]) { seen[lb] = 1; seasons.push(lb); }
+      });
+      rows.push({
+        name: g.name, comp: comp, avg: avg, matches: hasM ? matches : null, rep: rep, seasons: seasons,
+        demo: list.every(function (q) { return q.demo; }),
+        server: list.some(function (q) { return q.server; }),
+        count: list.length
+      });
+    });
+    rows.sort(function (a, b) { return b.comp - a.comp || (b.matches || 0) - (a.matches || 0); });
+    return rows;
+  }
+  function renderBoard() {
+    var box = $('boardList'), hint = $('boardHint');
+    if (!box) return;
+    var rows = boardOf();
+    if (hint) hint.textContent = rows.length ? (rows.length + ' 人上榜 · 综合分 = 六维各自折 0~100 后取平均（至少 3 项）· 同名多赛季自动合并') : '';
+    if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">还没有能上榜的档案（六维至少填 3 项才会进榜）</div>'; return; }
+    var actP = getProfile(state.activeId);
+    var actName = actP ? String(actP.name || '').trim().toLowerCase() : '';
+    box.innerHTML = rows.map(function (r, i) {
+      var rk = i + 1;
+      var cls = rk === 1 ? ' g1' : rk === 2 ? ' g2' : rk === 3 ? ' g3' : '';
+      var tags = '';
+      if (r.demo) tags += '<span class="pi-tag tdemo">示例</span>';
+      if (r.server) tags += '<span class="pi-tag t5e">5E</span>';
+      if (!r.demo && !r.server) tags += '<span class="pi-tag tw">' + esc(r.rep.source || '本机') + '</span>';
+      r.seasons.slice(0, 3).forEach(function (s) { tags += '<span class="pi-tag tseason">' + esc(s) + '</span>'; });
+      if (r.count > 1) tags += '<span class="pi-tag">' + r.count + ' 条</span>';
+      var stats = AXES.map(function (a) {
+        var v = r.avg[a.key];
+        return '<span class="bstat"><small>' + esc(a.label) + '</small><b>' + (v == null ? '—' : fmtVal(a, v) + a.unit) + '</b></span>';
+      }).join('');
+      var on = actName && actName === String(r.name || '').trim().toLowerCase();
+      return '<button class="brow' + cls + (on ? ' on' : '') + '" type="button" data-id="' + esc(r.rep.id) + '">' +
+        '<span class="brank">' + rk + '</span>' +
+        '<span class="bwho"><span class="bn">' + esc(r.name) + '</span><span class="btags">' + tags + '</span></span>' +
+        '<span class="bscore"><b>' + r.comp.toFixed(1) + '</b><small>综合</small></span>' +
+        '<span class="bstats">' + stats + '</span>' +
+        '</button>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.brow'), function (el) {
+      el.addEventListener('click', function () {
+        state.activeId = el.getAttribute('data-id');
+        if (state.compareId === state.activeId) state.compareId = null;
+        saveLS(); renderAll();
+        var dc = document.querySelector('.datacard'); if (dc && dc.scrollIntoView) dc.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  }
+
   function renderAll() {
     if (!state.activeId || !getProfile(state.activeId)) {
       var list = allProfiles(); state.activeId = list.length ? list[0].id : null;
     }
-    renderList(); renderCompareSelect(); renderHeader(); renderDataCard(); renderRecent(); renderExtra();
+    renderList(); renderCompareSelect(); renderHeader(); renderDataCard(); renderBoard(); renderRecent(); renderExtra();
   }
 
   // ---------- 分享图（导出数据图卡片 1600×900 PNG） ----------
@@ -1234,5 +1321,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt };
+  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf };
 })();

@@ -201,6 +201,25 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .dc-wrap svg{display:block;width:100%;height:auto}
 .dc-wrap .radar-empty{padding:60px 10px;text-align:center;color:var(--muted);font-size:14px}
 .dc-hint{display:none;font-size:12px;color:var(--dim);text-align:center;margin-top:8px}
+/* 榜单 */
+.board-list{margin-top:2px}
+.brow{display:grid;grid-template-columns:34px minmax(110px,1.1fr) 78px minmax(0,3fr);gap:10px;align-items:center;width:100%;text-align:left;background:var(--card2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-top:8px;cursor:pointer;color:var(--txt);font:inherit;transition:.15s}
+.brow:hover{border-color:var(--acc)}
+.brow.on{border-color:var(--acc);box-shadow:0 0 0 2px rgba(255,122,47,.18)}
+.brank{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;font:800 15px var(--mono);background:rgba(255,255,255,.07);color:var(--muted)}
+.brow.g1 .brank{background:linear-gradient(135deg,#ffe9a8,#d68a1c);color:#241204}
+.brow.g2 .brank{background:linear-gradient(135deg,#e8eef5,#9aa7b5);color:#1c242c}
+.brow.g3 .brank{background:linear-gradient(135deg,#f0b893,#b0642f);color:#2a1408}
+.bwho{display:flex;flex-direction:column;gap:3px;min-width:0}
+.bn{font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btags{display:flex;gap:4px;flex-wrap:wrap}
+.bscore{display:flex;flex-direction:column;align-items:center;line-height:1.05}
+.bscore b{font:900 24px var(--mono);font-style:italic;color:#ffd684}
+.bscore small{font-size:10.5px;color:var(--dim)}
+.bstats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.bstat{display:flex;flex-direction:column;gap:1px;min-width:0}
+.bstat small{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bstat b{font:700 12.5px var(--mono);white-space:nowrap}
 .seg{display:inline-flex;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px}
 .segbtn{border:0;background:transparent;color:var(--muted);font:700 12.5px/1 inherit;padding:7px 12px;border-radius:8px;cursor:pointer;transition:.15s;white-space:nowrap}
 .segbtn:hover{color:var(--txt)}
@@ -247,6 +266,9 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
   .arow{grid-template-columns:38px repeat(3,minmax(0,1fr))}
   .arow .astat:nth-child(n+5){display:none}
   .arow .astat small{display:none}
+  .brow{grid-template-columns:28px minmax(0,1fr) 62px;row-gap:8px}
+  .bscore b{font-size:20px}
+  .bstats{grid-column:2/-1;grid-template-columns:repeat(3,minmax(0,1fr))}
   .frow.two label:first-child{grid-column:1/-1}
   .modal{padding:0;align-items:flex-end}
   .modal-panel{width:100%;max-height:94vh;border-radius:16px 16px 0 0}
