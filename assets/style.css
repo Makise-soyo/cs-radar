@@ -201,6 +201,23 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .dc-wrap svg{display:block;width:100%;height:auto}
 .dc-wrap .radar-empty{padding:60px 10px;text-align:center;color:var(--muted);font-size:14px}
 .dc-hint{display:none;font-size:12px;color:var(--dim);text-align:center;margin-top:8px}
+.seg{display:inline-flex;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px}
+.segbtn{border:0;background:transparent;color:var(--muted);font:700 12.5px/1 inherit;padding:7px 12px;border-radius:8px;cursor:pointer;transition:.15s;white-space:nowrap}
+.segbtn:hover{color:var(--txt)}
+.segbtn.on{background:var(--acc);color:#150b05}
+.annual-table{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.ahead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.ahead h2{font-size:14px;font-weight:800;letter-spacing:.5px;margin:0}
+.ahead .muted{font-size:12px}
+.arow{display:grid;grid-template-columns:50px repeat(7,minmax(0,1fr));gap:6px;align-items:center;margin-top:7px;padding:8px 10px;background:var(--card2);border:1px solid var(--line);border-radius:10px}
+.aseas{font:800 15px var(--mono);color:#ffb98c;letter-spacing:.5px}
+.astat{display:flex;flex-direction:column;gap:1px;font:700 13px var(--mono);color:var(--txt);min-width:0;white-space:nowrap}
+.astat small{font:600 10.5px inherit;color:var(--dim);letter-spacing:.3px}
+.astat.hi{color:#ffd684}
+.arow.empty{opacity:.55;border-style:dashed}
+.arow.empty .astat{color:var(--dim)}
+.pi-tag.tseason{background:rgba(255,122,47,.14);color:#ffb98c;border:1px solid rgba(255,122,47,.35)}
+.frow.one{grid-template-columns:1fr}
 
 /* 响应式 */
 @media (max-width:900px){
@@ -227,6 +244,9 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
   .rrow{grid-template-columns:30px minmax(0,1fr) repeat(2,minmax(48px,auto))}
   .rrow .rstat:nth-child(n+5){display:none}
   .frow.two,.frow.three{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .arow{grid-template-columns:38px repeat(3,minmax(0,1fr))}
+  .arow .astat:nth-child(n+5){display:none}
+  .arow .astat small{display:none}
   .frow.two label:first-child{grid-column:1/-1}
   .modal{padding:0;align-items:flex-end}
   .modal-panel{width:100%;max-height:94vh;border-radius:16px 16px 0 0}

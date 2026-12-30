@@ -11,6 +11,9 @@
   "raw": { "adr": 92.4, "hs": 51.0, "rating": 1.17, "kd": 1.22, "apr": 0.25, "rws": 12.04, "kast": 69.0, "fkr": 8.6 },
   "ext": {
     "season": "2025 S4 · 优先排位",
+    "year": 2025,
+    "seasonCode": "S4",
+    "mode": "优先排位",
     "rank": "6W+",
     "roleMain": "RIFLER",
     "role": "补枪手 · 清道夫",

@@ -25,6 +25,8 @@
     ocrWorker: null,
     ocrBusy: false,
     ocrParsed: null,
+    pendingExt: null, // OCR 识别出的扩展字段，保存档案时并入 ext
+    mode: 'season',   // 'season' 单赛季 | 'year' 全年
     photos: {}      // id -> dataURL（本机照片，不上传）
   };
 
@@ -115,6 +117,8 @@
     }
     box.innerHTML = list.map(function (p) {
       var tag = p.demo ? '<span class="pi-tag tdemo">示例</span>' : (p.server ? '<span class="pi-tag t5e">5E</span>' : '<span class="pi-tag tw">' + esc(p.source) + '</span>');
+      var psi = seasonInfo(p);
+      var stag = (psi.code || psi.year) ? '<span class="pi-tag tseason">' + esc((psi.code || '') + (psi.year && !psi.code ? psi.year : '')) + '</span>' : '';
       var initial = esc((p.name || '?').trim().charAt(0).toUpperCase());
       var sub = [];
       if (p.raw.rating != null) sub.push('R ' + fmtVal(AXES[2], p.raw.rating));
@@ -123,7 +127,7 @@
       var on = p.id === state.activeId;
       return '<button class="pitem' + (on ? ' on' : '') + '" data-id="' + esc(p.id) + '" role="option" aria-selected="' + on + '">' +
         '<span class="av">' + initial + '</span>' +
-        '<span class="pi-t"><span class="pi-n">' + esc(p.name) + tag + '</span><span class="pi-s">' + esc(sub.join(' · ') || '暂无数据') + '</span></span>' +
+        '<span class="pi-t"><span class="pi-n">' + esc(p.name) + stag + tag + '</span><span class="pi-s">' + esc(sub.join(' · ') || '暂无数据') + '</span></span>' +
         '</button>';
     }).join('');
     Array.prototype.forEach.call(box.querySelectorAll('.pitem'), function (el) {
@@ -160,6 +164,8 @@
     b.textContent = p.demo ? '示例数据' : (p.server ? '5E 自动' : p.source);
     b.className = 'badge' + (p.demo ? ' demo' : (p.server ? '' : ' tw'));
     var meta = [];
+    var hsi = seasonInfo(p);
+    if (hsi.code || hsi.year) meta.push('赛季 <b>' + esc((hsi.year ? hsi.year + ' ' : '') + (hsi.code || '')) + '</b>');
     if (p.matches != null) meta.push('场次 <b class="mnum">' + p.matches + '</b>');
     var wr = p.winRate != null ? p.winRate : (p.wins != null && p.matches ? Math.round(p.wins / p.matches * 1000) / 10 : null);
     if (wr != null) meta.push('胜率 <b class="mnum">' + Number(wr).toFixed(1) + '%</b>');
@@ -205,18 +211,8 @@
     return AXES.map(function (a) { return p ? score(a, p.raw[a.key]) : null; });
   }
 
-  function buildDataCardSvg(p, c) {
-    var W = DC.w, H = DC.h, s = [];
-    var ex = extOf(p), cx = 432, cy = 452, R = 178;
-    var sc = scoresOf(p), sc2 = c ? scoresOf(c) : null;
-    var valid = sc.filter(function (x) { return x != null; }).length;
-    var nm = p.name || '无名';
-    var season = ex.season || p.note || '';
-    var grade = ex.grade || (p.elo && p.elo.level) || '';
-    var photo = state.photos && state.photos[p.id];
-
-    s.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="' + F_SANS + '">');
-    s.push('<defs>' +
+  function dcDefsSvg() {
+    var d = '<defs>' +
       '<linearGradient id="dcBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#251114"/><stop offset=".48" stop-color="#150a0c"/><stop offset="1" stop-color="#080405"/></linearGradient>' +
       '<radialGradient id="dcRed" cx="78%" cy="36%" r="64%"><stop offset="0" stop-color="#8a2027" stop-opacity=".8"/><stop offset=".55" stop-color="#431116" stop-opacity=".42"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>' +
       '<radialGradient id="dcGold" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffb347" stop-opacity=".22"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>' +
@@ -231,7 +227,22 @@
       '<linearGradient id="dcRedBar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff8a95"/><stop offset="1" stop-color="#ff4158"/></linearGradient>' +
       '<filter id="dcGlow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
       '<clipPath id="dcPhoto"><rect x="1010" y="252" width="480" height="336" rx="20"/></clipPath>' +
-      '</defs>');
+      '</defs>';
+    return d;
+  }
+
+  function buildDataCardSvg(p, c) {
+    var W = DC.w, H = DC.h, s = [];
+    var ex = extOf(p), cx = 432, cy = 452, R = 178;
+    var sc = scoresOf(p), sc2 = c ? scoresOf(c) : null;
+    var valid = sc.filter(function (x) { return x != null; }).length;
+    var nm = p.name || '无名';
+    var season = ex.season || p.note || '';
+    var grade = ex.grade || (p.elo && p.elo.level) || '';
+    var photo = state.photos && state.photos[p.id];
+
+    s.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="' + F_SANS + '">');
+    s.push(dcDefsSvg());
 
     // 背景
     s.push('<rect width="' + W + '" height="' + H + '" fill="url(#dcBg)"/>');
@@ -384,21 +395,259 @@
     return s.join('');
   }
 
+  // ---------- 赛季 / 全年汇总 ----------
+  function parseSeason(str) {
+    str = String(str || '');
+    var year = null, code = '';
+    var my = /(20\d{2})/.exec(str); if (my) year = parseInt(my[1], 10);
+    var mc = /[Ss]\s*([1-5])(?!\d)/.exec(str) || /第?\s*([1-5])\s*赛\s*季/.exec(str) || /(?:赛季|季)\s*([1-5])(?!\d)/.exec(str);
+    if (mc) code = 'S' + mc[1];
+    return { year: year, code: code };
+  }
+  function seasonInfo(p) {
+    var ex = extOf(p);
+    var year = ex.year != null && ex.year !== '' ? Number(ex.year) : null;
+    if (year != null && !isFinite(year)) year = null;
+    var code = ex.seasonCode ? String(ex.seasonCode).toUpperCase() : '';
+    if (code && !/^S[1-5]$/.test(code)) { var mm = /([1-5])/.exec(code); code = mm ? 'S' + mm[1] : ''; }
+    if (!year || !code) {
+      var ps = parseSeason(String(ex.season || '') + ' ' + String((p && p.note) || ''));
+      if (!year) year = ps.year;
+      if (!code) code = ps.code;
+    }
+    return { year: year, code: code };
+  }
+  function annualOf(p) {
+    if (!p) return null;
+    var si = seasonInfo(p);
+    if (!si.year) return null;
+    var nm = String(p.name || '').trim().toLowerCase();
+    var list = allProfiles().filter(function (q) {
+      return q && String(q.name || '').trim().toLowerCase() === nm && seasonInfo(q).year === si.year;
+    });
+    if (!list.some(function (q) { return q.id === p.id; })) list.push(p);
+    var byCode = {};
+    list.forEach(function (q) { var c = seasonInfo(q).code; if (c && !byCode[c]) byCode[c] = q; });
+    var seasons = [1, 2, 3, 4, 5].map(function (n) { var c = 'S' + n; return { code: c, p: byCode[c] || null }; });
+    function avg(get) {
+      var sum = 0, n = 0;
+      list.forEach(function (q) { var v = get(q); if (v != null && v !== '' && isFinite(Number(v))) { sum += Number(v); n++; } });
+      return n ? Math.round(sum / n * 100) / 100 : null;
+    }
+    var raw = {}, ext = { year: si.year, season: si.year + ' 全年' };
+    ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr'].forEach(function (k) { raw[k] = avg(function (q) { return q.raw ? q.raw[k] : null; }); });
+    ['kpr', 'impact', 'surviving', 'avgKill', 'avgDeath', 'avgAssist', 'awp', 'firstKill', 'clutch', 'mk3', 'mk4', 'mk5'].forEach(function (k) {
+      var v = avg(function (q) { var e = extOf(q); return e[k]; });
+      if (v != null) ext[k] = v;
+    });
+    var matches = 0, wins = 0, hasWin = false;
+    list.forEach(function (q) {
+      if (q.matches != null && isFinite(Number(q.matches))) matches += Number(q.matches);
+      var wr = q.winRate != null ? q.winRate : (q.wins != null && q.matches ? q.wins / q.matches * 100 : null);
+      if (wr != null && q.matches != null) { wins += Number(wr) / 100 * Number(q.matches); hasWin = true; }
+    });
+    var filled = seasons.filter(function (x) { return x.p; }).length;
+    var best = null;
+    seasons.forEach(function (x) {
+      if (x.p && x.p.raw && x.p.raw.rating != null && (!best || Number(x.p.raw.rating) > Number(best.p.raw.rating))) best = x;
+    });
+    return {
+      name: p.name, year: si.year, seasons: seasons, raw: raw, ext: ext,
+      matches: matches || null, winRate: (hasWin && matches) ? Math.round(wins / matches * 1000) / 10 : null,
+      count: filled, total: 5, best: best
+    };
+  }
+
+  function buildAnnualCardSvg(y) {
+    var W = DC.w, H = DC.h, s = [];
+    var cx = 432, cy = 452, R = 178;
+    var sc = scoresOf(y);
+    var valid = sc.filter(function (v) { return v != null; }).length;
+    var nm = y.name || '无名';
+    var year = String(y.year);
+    var ratingTxt = y.raw.rating != null ? Number(y.raw.rating).toFixed(2) : '—';
+
+    s.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="' + F_SANS + '">');
+    s.push(dcDefsSvg());
+
+    // 背景
+    s.push('<rect width="' + W + '" height="' + H + '" fill="url(#dcBg)"/>');
+    s.push('<rect width="' + W + '" height="' + H + '" fill="url(#dcRed)"/>');
+    s.push('<polygon points="930,0 1010,0 1420,900 1250,900" fill="url(#dcBeam)"/>');
+    s.push('<polygon points="1090,0 1112,0 1560,900 1470,900" fill="url(#dcBeam)" opacity=".7"/>');
+    s.push('<polygon points="0,660 0,742 380,900 560,900" fill="url(#dcBeam)" opacity=".28"/>');
+    s.push('<text x="26" y="892" font-size="252" font-weight="900" font-style="italic" fill="rgba(255,255,255,.028)" letter-spacing="4">' + esc(year) + '</text>');
+    s.push('<text x="1576" y="128" text-anchor="end" font-size="112" font-weight="900" font-style="italic" fill="rgba(255,255,255,.03)">YEAR</text>');
+
+    // 顶部条
+    s.push('<text x="48" y="52" font-size="24" font-weight="800" fill="#f0d2b4" letter-spacing="2">CS2 年度数据图</text>');
+    s.push('<text x="1552" y="52" text-anchor="end" font-size="19" fill="rgba(255,255,255,.36)" letter-spacing="1">CS 雷达 · makise-soyo.github.io/cs-radar</text>');
+    s.push('<line x1="48" y1="72" x2="1552" y2="72" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>');
+
+    // 左侧：六维雷达（全年均值）
+    s.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + (R + 52) + '" fill="url(#dcGold)"/>');
+    s.push('<text x="' + cx + '" y="' + (cy + 30) + '" text-anchor="middle" font-size="104" font-weight="900" font-style="italic" fill="rgba(255,255,255,.035)" letter-spacing="6">' + esc(year) + '</text>');
+    for (var lv = 1; lv <= 5; lv++) {
+      s.push('<polygon points="' + hexPts(cx, cy, R * lv / 5) + '" fill="' + (lv === 5 ? 'rgba(255,255,255,.022)' : 'none') + '" stroke="rgba(255,255,255,' + (lv === 5 ? '.34' : '.10') + ')" stroke-width="' + (lv === 5 ? 2 : 1.2) + '"/>');
+    }
+    for (var sp = 0; sp < 6; sp++) {
+      var ea = -Math.PI / 2 + sp * Math.PI / 3;
+      s.push('<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(ea) * R).toFixed(1) + '" y2="' + (cy + Math.sin(ea) * R).toFixed(1) + '" stroke="rgba(255,255,255,.11)" stroke-width="1.2"/>');
+    }
+    if (valid >= 3) {
+      s.push('<polygon points="' + scorePoly(sc, cx, cy, R) + '" fill="url(#dcPoly)" stroke="#ffd684" stroke-width="5" stroke-linejoin="round" filter="url(#dcGlow)"/>');
+      for (var d = 0; d < 6; d++) {
+        if (sc[d] == null) continue;
+        var td = -Math.PI / 2 + d * Math.PI / 3;
+        s.push('<circle cx="' + (cx + Math.cos(td) * sc[d] * R).toFixed(1) + '" cy="' + (cy + Math.sin(td) * sc[d] * R).toFixed(1) + '" r="7" fill="#fff6de" stroke="#ff9a3d" stroke-width="3"/>');
+      }
+    } else {
+      s.push('<text x="' + cx + '" y="' + (cy + 8) + '" text-anchor="middle" font-size="26" fill="#c9a08e">六维里至少填 3 项才能成图</text>');
+    }
+
+    // 六维环绕数值
+    var LBL = [
+      { x: cx,  y: 208, a: 'middle' },
+      { x: 692, y: 314, a: 'start' },
+      { x: 692, y: 646, a: 'start' },
+      { x: cx,  y: 712, a: 'middle' },
+      { x: 196, y: 646, a: 'end' },
+      { x: 196, y: 314, a: 'end' }
+    ];
+    for (var m = 0; m < 6; m++) {
+      var A = AXES[m], L = LBL[m], v = y.raw[A.key];
+      var vt = v == null ? '—' : (fmtVal(A, v) + A.unit);
+      var vsz = fitFont(vt, 190, 58, 34);
+      s.push('<text x="' + L.x + '" y="' + L.y + '" text-anchor="' + L.a + '" font-size="' + vsz + '" font-weight="900" font-style="italic" fill="#fff7e8" letter-spacing="-1">' + esc(vt) + '</text>');
+      s.push('<text x="' + L.x + '" y="' + (L.y + 30) + '" text-anchor="' + L.a + '" font-size="22" font-weight="600" fill="#cf9f86" letter-spacing="1">' + esc(A.label + ' · ' + String(A.sub).replace(/\s+%/, '%')) + '</text>');
+    }
+
+    // 左区右上：年度标识
+    s.push('<text x="862" y="128" text-anchor="end" font-size="34" font-weight="900" font-style="italic" fill="#ffffff" letter-spacing="2">' + esc(year + ' 全年') + '</text>');
+    s.push('<text x="862" y="160" text-anchor="end" font-size="22" font-weight="700" fill="#e2b596" letter-spacing="1">' + esc('已录 ' + y.count + ' / ' + y.total + ' 个赛季 · S1–S5') + '</text>');
+
+    // 左区底部：S1–S5 五个赛季胶囊
+    for (var n2 = 0; n2 < 5; n2++) {
+      var se = y.seasons[n2];
+      var px = 222 + n2 * 85, pw = 80, py = 782, ph = 42;
+      if (se.p) {
+        var rv = se.p.raw && se.p.raw.rating != null ? Number(se.p.raw.rating).toFixed(2) : '—';
+        s.push('<rect x="' + px + '" y="' + py + '" width="' + pw + '" height="' + ph + '" rx="12" fill="url(#dcGoldTxt)" stroke="#fff3c9" stroke-width="1.5"/>');
+        s.push('<text x="' + (px + pw / 2) + '" y="' + (py + 28) + '" text-anchor="middle" font-size="19" font-weight="800" fill="#2a1206" font-family="' + F_MONO + '">' + esc(se.code + ' ' + rv) + '</text>');
+      } else {
+        s.push('<rect x="' + px + '" y="' + py + '" width="' + pw + '" height="' + ph + '" rx="12" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.20)" stroke-width="1.5" stroke-dasharray="5 4"/>');
+        s.push('<text x="' + (px + pw / 2) + '" y="' + (py + 28) + '" text-anchor="middle" font-size="18" font-weight="700" fill="#8b7a72" font-family="' + F_MONO + '">' + se.code + ' —</text>');
+      }
+    }
+
+    // 分隔线
+    s.push('<line x1="900" y1="96" x2="900" y2="836" stroke="rgba(255,255,255,.10)" stroke-width="1.5"/>');
+
+    // 右侧：ID / 年份徽章 / 年度平均 Rating
+    s.push('<circle cx="1250" cy="418" r="330" fill="url(#dcGold)" opacity=".85"/>');
+    s.push('<polygon points="' + hexPts(1250, 418, 268) + '" fill="none" stroke="rgba(255,210,122,.07)" stroke-width="26"/>');
+    var nsz = fitFont(nm, 560, 98, 44);
+    s.push('<text x="1250" y="190" text-anchor="middle" font-size="' + nsz + '" font-weight="900" font-style="italic" fill="#fff8ee" letter-spacing="1">' + esc(nm) + '</text>');
+    var ysub = year + ' 全年 · S1–S5 五个赛季';
+    var ssz = fitFont(ysub, 560, 25, 18);
+    s.push('<text x="1250" y="228" text-anchor="middle" font-size="' + ssz + '" font-weight="700" fill="#e7b79a" letter-spacing="3">' + esc(ysub) + '</text>');
+    var ecy = 415, er = 142;
+    s.push('<polygon points="' + hexPts(1250, ecy, er + 16) + '" fill="none" stroke="rgba(255,210,122,.35)" stroke-width="3"/>');
+    s.push('<polygon points="' + hexPts(1250, ecy, er) + '" fill="url(#dcBadge)" stroke="#ffe0a3" stroke-width="4" stroke-linejoin="round"/>');
+    s.push('<polygon points="' + hexPts(1250, ecy, er - 26) + '" fill="url(#dcBadgeIn)" stroke="rgba(255,224,163,.45)" stroke-width="2"/>');
+    var ysz = fitFont(year, 190, 92, 52);
+    s.push('<text x="1250" y="' + (ecy + ysz * 0.06) + '" text-anchor="middle" font-size="' + ysz + '" font-weight="900" font-style="italic" fill="#fff8e6">' + esc(year) + '</text>');
+    s.push('<text x="1250" y="' + (ecy + 86) + '" text-anchor="middle" font-size="21" font-weight="700" fill="#ffe3b8" letter-spacing="3">全年 · S1–S5</text>');
+
+    s.push('<text x="1250" y="616" text-anchor="middle" font-size="22" font-weight="600" fill="#c9a08e" letter-spacing="6">年度平均 Rating</text>');
+    var rsz = fitFont(ratingTxt, 480, 118, 56);
+    s.push('<text x="1250" y="' + (616 + rsz * 0.86) + '" text-anchor="middle" font-size="' + rsz + '" font-weight="900" font-style="italic" fill="url(#dcGoldTxt)" letter-spacing="2" stroke="#2a0d0f" stroke-width="3" paint-order="stroke">' + esc(ratingTxt) + '</text>');
+    var subBits = ['已录 ' + y.count + '/' + y.total + ' 赛季'];
+    if (y.matches != null) subBits.push(y.matches + ' 场');
+    if (y.winRate != null) subBits.push('胜率 ' + Number(y.winRate).toFixed(1) + '%');
+    s.push('<text x="1250" y="774" text-anchor="middle" font-size="26" font-weight="700" fill="#f0d6c2" letter-spacing="2">' + esc(subBits.join('  ·  ')) + '</text>');
+
+    // 底部数据条（年度汇总）
+    var items = [];
+    items.push(['已录赛季', y.count + ' / ' + y.total]);
+    if (y.matches != null) items.push(['总场次', y.matches]);
+    if (y.raw.rating != null) items.push(['平均 Rating', nfmt(y.raw.rating, 2)]);
+    if (y.raw.adr != null) items.push(['平均 ADR', nfmt(y.raw.adr, 1)]);
+    if (y.raw.rws != null) items.push(['平均 RWS', nfmt(y.raw.rws, 2)]);
+    if (y.raw.kd != null) items.push(['平均 K/D', nfmt(y.raw.kd, 2)]);
+    if (y.raw.hs != null) items.push(['平均爆头率', nfmt(y.raw.hs, 1) + '%']);
+    if (y.raw.kast != null) items.push(['平均 KAST', nfmt(y.raw.kast, 1) + '%']);
+    if (y.ext.kpr != null) items.push(['平均 KPR', nfmt(y.ext.kpr, 2)]);
+    if (y.best) items.push(['最佳赛季', y.best.code + ' ' + nfmt(y.best.p.raw.rating, 2)]);
+    if (items.length > 10) items = items.slice(0, 10);
+    s.push('<line x1="48" y1="838" x2="1552" y2="838" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>');
+    if (items.length) {
+      var rows = items.length > 5 ? 2 : 1;
+      var cols = Math.ceil(items.length / rows);
+      var slot = 1504 / cols;
+      for (var k = 0; k < items.length; k++) {
+        var rr = k % rows, cc = Math.floor(k / rows);
+        var fx = 48 + slot * (cc + 0.5);
+        var fy = rows === 2 ? (864 + rr * 26) : 884;
+        s.push('<text x="' + fx.toFixed(1) + '" y="' + fy + '" text-anchor="middle" font-size="23"><tspan fill="#c9a08e" font-size="19" font-weight="600">' + esc(items[k][0]) + ' </tspan><tspan fill="#fff3e2" font-weight="800" font-family="' + F_MONO + '">' + esc(items[k][1]) + '</tspan></text>');
+      }
+    }
+
+    s.push('</svg>');
+    return s.join('');
+  }
+
   function renderDataCard() {
     var wrap = $('dataCard');
     if (!wrap) return;
     var p = getProfile(state.activeId);
     var c = getProfile(state.compareId);
-    var legend = $('legend');
+    var legend = $('legend'), grid = $('axisGrid'), ant = $('annualTable');
+    var yearMode = state.mode === 'year';
+    if (ant) ant.hidden = true;
+    if (grid) grid.style.display = '';
     if (!p) {
       wrap.innerHTML = '<div class="radar-empty">还没有档案 · 点右上角「导入数据」</div>';
       if (legend) legend.innerHTML = '';
-      renderAxisGrid(null, null);
+      if (grid) renderAxisGrid(null, null);
+      return;
+    }
+    if (yearMode) {
+      var yr = annualOf(p);
+      if (legend) legend.innerHTML = '<span class="lg p"><i></i>' + esc(p.name + ' · ' + (yr ? yr.year + ' 全年' : '全年')) + '</span>';
+      if (!yr) {
+        wrap.innerHTML = '<div class="radar-empty">这条档案没有赛季信息，没法汇总全年。<br>在「导入数据 → 手动填写」里把「赛季」填成 <code>2025 S4</code> 这种格式再保存。</div>';
+        if (grid) { grid.innerHTML = ''; grid.style.display = 'none'; }
+        return;
+      }
+      wrap.innerHTML = buildAnnualCardSvg(yr);
+      if (grid) grid.style.display = 'none';
+      if (ant) { renderAnnualTable(yr); ant.hidden = false; }
       return;
     }
     if (legend) legend.innerHTML = '<span class="lg p"><i></i>' + esc(p.name) + '</span>' + (c ? '<span class="lg c"><i></i>' + esc(c.name) + '</span>' : '');
     wrap.innerHTML = buildDataCardSvg(p, c);
-    renderAxisGrid(p, c);
+    if (grid) renderAxisGrid(p, c);
+  }
+
+  function renderAnnualTable(yr) {
+    var box = $('annualTable'); if (!box) return;
+    function fv(v, d) { return (v == null || !isFinite(Number(v))) ? '—' : Number(v).toFixed(d); }
+    var rows = yr.seasons.map(function (s) {
+      var q = s.p, e = q ? extOf(q) : {};
+      var rank = e.rank || (q && q.elo && q.elo.level) || '';
+      return '<div class="arow' + (q ? '' : ' empty') + '">' +
+        '<span class="aseas">' + s.code + '</span>' +
+        '<span class="astat"><small>段位/排名</small>' + (q ? esc(String(rank || '—')) : '未录入') + '</span>' +
+        '<span class="astat"><small>场次</small>' + (q && q.matches != null ? q.matches : '—') + '</span>' +
+        '<span class="astat hi"><small>Rating</small>' + (q ? fv(q.raw && q.raw.rating, 2) : '—') + '</span>' +
+        '<span class="astat"><small>ADR</small>' + (q ? fv(q.raw && q.raw.adr, 1) : '—') + '</span>' +
+        '<span class="astat"><small>RWS</small>' + (q ? fv(q.raw && q.raw.rws, 2) : '—') + '</span>' +
+        '<span class="astat"><small>爆头率</small>' + (q && q.raw && q.raw.hs != null ? fv(q.raw.hs, 1) + '%' : '—') + '</span>' +
+        '<span class="astat"><small>K/D</small>' + (q ? fv(q.raw && q.raw.kd, 2) : '—') + '</span>' +
+        '</div>';
+    }).join('');
+    box.innerHTML = '<div class="ahead"><h2>' + esc(yr.year) + ' 全年 · 各赛季明细</h2><span class="muted">一年 5 个赛季（S1–S5），已录 ' + yr.count + ' 个 · 同名档案自动汇总</span></div>' + rows;
   }
 
   function renderAxisGrid(p, c) {
@@ -483,7 +732,17 @@
     var p = getProfile(state.activeId);
     if (!p) { toast('先导入一个档案'); return; }
     var c = getProfile(state.compareId);
-    var svgStr = buildDataCardSvg(p, c);
+    var svgStr, fname;
+    var safeName = String(p.name || 'data').replace(/[\\/:*?"<>|\s]+/g, '_');
+    if (state.mode === 'year') {
+      var yr = annualOf(p);
+      if (!yr) { toast('这条档案没写赛季，先补个赛季再导全年图'); return; }
+      svgStr = buildAnnualCardSvg(yr);
+      fname = 'cs-radar-' + safeName + '-' + yr.year + '全年.png';
+    } else {
+      svgStr = buildDataCardSvg(p, c);
+      fname = 'cs-radar-' + safeName + '.png';
+    }
     var blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
     var url = URL.createObjectURL(blob);
     var img = new Image();
@@ -495,7 +754,7 @@
       cv.toBlob(function (b) {
         if (!b) { toast('导出失败'); return; }
         var a = document.createElement('a'); var u = URL.createObjectURL(b);
-        a.href = u; a.download = 'cs-radar-' + String(p.name || 'data').replace(/[\\/:*?"<>|\s]+/g, '_') + '.png';
+        a.href = u; a.download = fname;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function () { URL.revokeObjectURL(u); }, 3000);
         toast('已导出数据图 PNG（1600×900）');
@@ -553,12 +812,13 @@
   // ---------- 表单 ----------
   function fillForm(fields) {
     fields = fields || {};
-    var map = { name: 'fName', source: 'fSource', adr: 'fAdr', hs: 'fHs', rating: 'fRating', kd: 'fKd', apr: 'fApr', rws: 'fRws', matches: 'fMatches', winRate: 'fWin', kast: 'fKast', fkr: 'fFkr', level: 'fLevel', note: 'fNote' };
+    var map = { name: 'fName', source: 'fSource', adr: 'fAdr', hs: 'fHs', rating: 'fRating', kd: 'fKd', apr: 'fApr', rws: 'fRws', matches: 'fMatches', winRate: 'fWin', kast: 'fKast', fkr: 'fFkr', level: 'fLevel', note: 'fNote', season: 'fSeason' };
     Object.keys(map).forEach(function (k) { if (fields[k] != null) $(map[k]).value = fields[k]; });
   }
   function resetForm() {
-    ['fName', 'fAdr', 'fHs', 'fRating', 'fKd', 'fApr', 'fRws', 'fMatches', 'fWin', 'fKast', 'fFkr', 'fLevel', 'fNote'].forEach(function (id) { $(id).value = ''; });
+    ['fName', 'fAdr', 'fHs', 'fRating', 'fKd', 'fApr', 'fRws', 'fMatches', 'fWin', 'fKast', 'fFkr', 'fLevel', 'fNote', 'fSeason'].forEach(function (id) { if ($(id)) $(id).value = ''; });
     $('fSource').value = '手动';
+    state.pendingExt = null;
   }
   function onSave(e) {
     e.preventDefault();
@@ -567,13 +827,27 @@
     var raw = { adr: num($('fAdr').value), hs: num($('fHs').value), rating: num($('fRating').value), kd: num($('fKd').value), apr: num($('fApr').value), rws: num($('fRws').value), kast: num($('fKast').value), fkr: num($('fFkr').value) };
     var valid = AXES.filter(function (a) { return raw[a.key] != null; }).length;
     if (valid < 3) { toast('六维里至少填 3 项（ADR / 爆头率 / Rating / K/D / 助攻 / RWS）'); return; }
+    var ext = {};
+    if (state.pendingExt && typeof state.pendingExt === 'object') Object.keys(state.pendingExt).forEach(function (k) { if (state.pendingExt[k] != null) ext[k] = state.pendingExt[k]; });
+    var seasonStr = ($('fSeason') && $('fSeason').value ? $('fSeason').value : '').trim();
+    var si = parseSeason(seasonStr);
+    if (seasonStr) {
+      ext.season = seasonStr + (ext.mode ? ' · ' + ext.mode : '');
+      if (si.year) ext.year = si.year;
+      if (si.code) ext.seasonCode = si.code;
+    } else if (ext.season) {
+      var pss = parseSeason(ext.season);
+      if (pss.year && ext.year == null) ext.year = pss.year;
+      if (pss.code && !ext.seasonCode) ext.seasonCode = pss.code;
+    }
     var p = {
       id: 'loc:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       name: name, source: $('fSource').value, updated: new Date().toISOString(),
       matches: num($('fMatches').value), winRate: num($('fWin').value),
-      raw: raw, recent: [], note: $('fNote').value.trim(), local: true,
+      raw: raw, recent: [], note: $('fNote').value.trim(), local: true, ext: ext,
       elo: $('fLevel').value.trim() ? { level: $('fLevel').value.trim(), value: null } : null
     };
+    state.pendingExt = null;
     state.local.push(p); state.activeId = p.id; state.compareId = null;
     saveLS(); closeModal(); renderAll();
     toast('已生成「' + name + '」的雷达');
@@ -628,9 +902,38 @@
     }
     return null;
   }
+  function grabStr(patterns, text) {
+    for (var i = 0; i < patterns.length; i++) {
+      var m = patterns[i].exec(text);
+      if (m && m[1]) {
+        var v = String(m[1]).trim().replace(/^[\s:：\-–—|]+|[\s:：\-–—|]+$/g, '');
+        if (v.length >= 2 && v.length <= 20 && !/^(?:游戏|玩家|昵称|名称|名字|ID|角色|数据|战绩|主页|个人|暂无)$/i.test(v)) return v;
+      }
+    }
+    return null;
+  }
+  function numsInLine(line) {
+    var out = [], re = /(\d+(?:\.\d+)?)\s*(%?)/g, m;
+    while ((m = re.exec(line))) out.push(parseFloat(m[1]));
+    return out;
+  }
   function parseOcr(rawText) {
     var t = normalizeOcrText(rawText);
     var out = {};
+    // 游戏昵称 / 游戏名称（截图里带「昵称：xxx」「游戏ID：xxx」这类字样时读出）
+    out.name = grabStr([
+      /(?:游戏昵称|游戏名称|游戏\s*ID|玩家昵称|玩家名称|玩家\s*ID|角色名称|昵称|名称)\s*[::]?\s*([^\s\n]{2,20})/i,
+      /(?:^|\n)\s*ID\s*[:：]\s*([^\s\n]{2,20})/i
+    ], t);
+    // 赛季（“2025 S4 赛季” / “S4赛季”）
+    var sm = /(20\d{2})\s*[-·]?\s*[Ss]\s*([1-5])(?!\d)/.exec(t) || /(20\d{2})[^\n]{0,4}?赛\s*季\s*([1-5])/.exec(t);
+    if (sm) { out.season = sm[1] + ' S' + sm[2]; out.year = parseInt(sm[1], 10); out.seasonCode = 'S' + sm[2]; }
+    else {
+      var sm2 = /[Ss]\s*([1-5])(?:\d)?\s*赛\s*季/.exec(t);
+      if (sm2) { out.season = 'S' + sm2[1]; out.seasonCode = 'S' + sm2[1]; }
+    }
+    var mmd = /(优先排位|优先匹配|对战匹配|天梯|完美排位)/.exec(t.replace(/\s+/g, '')); if (mmd) out.mode = mmd[1];
+
     out.adr = grab([/(?:ADR|Adr|平均伤害|场均伤害|回合伤害)[^\d\n]{0,10}(\d{1,3}(?:\.\d{1,2})?)/i], t);
     out.hs = grab([/(?:HS\s*%?|爆头率|爆头)[^\d\n]{0,10}(\d{1,3}(?:\.\d{1,2})?)/i], t);
     out.rating = grab([/(?:Rat(?:i|1|I|l)ng|RATING|Rating|综合评分|评分)[^\d\n]{0,10}(\d(?:\.\d{1,2})?)/], t);
@@ -646,6 +949,80 @@
       var d = grab([/(?:场均死亡|平均死亡)[^\d\n]{0,10}(\d{1,2}(?:\.\d{1,2})?)/], t);
       if (k != null && d) out.kd = Math.round(k / d * 100) / 100;
     }
+
+    // ---------- 5E App 战绩页布局（“同水平均值”六格 + 下方数据格：值在标签上一行） ----------
+    if (/同\s*水\s*平|KPR/i.test(t) && /surviv/i.test(t)) {
+      var ext = {};
+      var r = grab([/Rat\w*\s*(\d{1,3}(?:\.\d{1,2})?)/i], t);
+      if (r != null && r > 5) r = r >= 50 ? r / 100 : r / 10;
+      if (r != null && r >= 0.1 && r <= 5) out.rating = Math.round(r * 100) / 100;
+      var rws2 = grab([/RWS\s*(\d{1,2}(?:\.\d{1,2})?)/i], t); if (rws2 != null) out.rws = rws2;
+      var adr2 = grab([/ADR\s*(\d{1,3}(?:\.\d{1,2})?)/i], t); if (adr2 != null) out.adr = adr2;
+      var kpr = grab([/KPR\s*(\d(?:\.\d{1,2})?)/i], t);
+      var imp = grab([/IMPACT\s*(\d(?:\.\d{1,2})?)/i], t);
+      var surv = grab([/surviv\w*\s*(\d(?:\.\d{1,3})?)/i], t);
+      if (kpr != null) ext.kpr = kpr;
+      if (imp != null) ext.impact = imp;
+      if (surv != null) ext.surviving = surv;
+      var lines = t.split(/\n/);
+      var i, j;
+      // K/D、爆头率、KAST：值在标签上一行（“1.22 51% 69%” 在 “K/D 爆头率 KAST” 上面）
+      for (i = 1; i < lines.length; i++) {
+        var lab = (lines[i] || '').replace(/\s+/g, '');
+        if (/K\/D/.test(lab) && /(爆头|KAST)/i.test(lab)) {
+          var ns = numsInLine(lines[i - 1]);
+          if (ns.length >= 3) {
+            if (ns[0] > 0 && ns[0] < 10) out.kd = ns[0];
+            if (ns[1] > 0 && ns[1] <= 100) out.hs = ns[1];
+            if (ns[2] > 0 && ns[2] <= 100) out.kast = ns[2];
+          }
+        }
+      }
+      // 同一行三个均值：场均击杀 / 场均死亡 / 场均助攻
+      for (j = 0; j < lines.length; j++) {
+        var line = lines[j] || '';
+        if (ext.avgKill == null) {
+          var m3 = /(?:^|\s)(\d{1,2}\.\d)\s+(\d{1,2}\.\d)\s+(\d{1,2}\.\d)(?:\s|$)/.exec(line);
+          if (m3) {
+            var kk = parseFloat(m3[1]), dd = parseFloat(m3[2]), aa = parseFloat(m3[3]);
+            if (kk >= 5 && kk <= 45 && dd >= 5 && dd <= 45 && aa >= 0 && aa <= 20) { ext.avgKill = kk; ext.avgDeath = dd; ext.avgAssist = aa; }
+          }
+        }
+        // 狙杀 / 首杀 / 残局：纯三个整数一行，下一行标签含“残局 + 首杀”
+        if (ext.firstKill == null && j + 1 < lines.length) {
+          var m4 = /^\s*(\d{1,3})\s+(\d{1,4})\s+(\d{1,3})\s*$/.exec(line);
+          var nextLab = (lines[j + 1] || '').replace(/\s+/g, '');
+          if (m4 && /残局/.test(nextLab) && /首杀/.test(nextLab)) {
+            ext.awp = parseInt(m4[1], 10); ext.firstKill = parseInt(m4[2], 10); ext.clutch = parseInt(m4[3], 10);
+          }
+        }
+        // 3杀 / 4杀 / 5杀：纯数字行最后三个整数且 3杀>=4杀>=5杀
+        if (ext.mk3 == null && /^[\s\d]+$/.test(line)) {
+          var ints = [], re2 = /\d+/g, m5;
+          while ((m5 = re2.exec(line))) ints.push(parseInt(m5[0], 10));
+          if (ints.length >= 3) {
+            var c3 = ints[ints.length - 3], c4 = ints[ints.length - 2], c5 = ints[ints.length - 1];
+            if (c3 >= c4 && c4 >= c5 && c3 >= 10 && c5 <= 20) { ext.mk3 = c3; ext.mk4 = c4; ext.mk5 = c5; }
+          }
+        }
+      }
+      // 排名 / 胜率 / 场次：“6W+ 46% 118”（OCR 常把 6W+ 认成 BW+）
+      var mr = /(?:^|\n)\s*([0-9A-Za-z]{1,4}W\+?)\s+(\d{1,3})%\s+(\d{1,4})(?:\s|$)/.exec(t);
+      if (mr) {
+        ext.rank = mr[1].toUpperCase().replace(/^B(?=W)/, '6');
+        out.winRate = parseFloat(mr[2]);
+        out.matches = parseInt(mr[3], 10);
+      }
+      // 角色定位：补枪手 / 清道夫 这类
+      var flat = t.replace(/\s+/g, '');
+      var rm = /(补枪手|突破手|狙击手|自由人|指挥)/.exec(flat);
+      var rs = /(清道夫|终结者|开拓者|守望者|猎手|先锋)/.exec(flat);
+      var roleMap = { '突破手': 'ENTRY', '补枪手': 'RIFLER', '狙击手': 'AWP', '自由人': 'LURKER', '指挥': 'IGL' };
+      if (rm) ext.roleMain = roleMap[rm[1]] || rm[1];
+      if (rm || rs) ext.role = [rm && rm[1], rs && rs[1]].filter(Boolean).join(' · ');
+      if (Object.keys(ext).length) out.ext = ext;
+    }
+
     // 范围校验
     if (out.hs != null && out.hs > 100) out.hs = null;
     if (out.kast != null && out.kast > 100) out.kast = null;
@@ -705,11 +1082,16 @@
       ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr', 'winRate', 'matches'].forEach(function (k) {
         if (parsed[k] != null) { fields[k] = parsed[k]; filled.push(k); }
       });
-      if ($('fName').value.trim()) fields.name = $('fName').value.trim();
+      if (parsed.name && !$('fName').value.trim()) { fields.name = parsed.name; filled.push('nick'); }
+      if (parsed.season) { fields.season = parsed.season; filled.push('season'); }
       if (!$('fSource').value || $('fSource').value === '手动') fields.source = '截图识别';
       fillForm(fields);
-      $('ocrStatus').textContent = filled.length ? ('识别完成，已自动填入 ' + filled.length + ' 项，请核对') : '识别完成，但没对上已知字段，请手动填';
-      toast(filled.length ? '已识别 ' + filled.length + ' 项数据' : '没认出数据，试试更清晰的截图或手动填');
+      state.pendingExt = (parsed.ext && typeof parsed.ext === 'object') ? parsed.ext : null;
+      var extra = [];
+      if (parsed.name) extra.push('昵称 ' + parsed.name);
+      if (parsed.season) extra.push('赛季 ' + parsed.season);
+      $('ocrStatus').textContent = filled.length ? ('识别完成，已自动填入 ' + filled.length + ' 项' + (extra.length ? '（' + extra.join(' · ') + '）' : '') + '，请核对') : '识别完成，但没对上已知字段，请手动填';
+      toast(filled.length ? ('已识别 ' + filled.length + ' 项' + (extra.length ? ' · ' + extra.join(' · ') : '')) : '没认出数据，试试更清晰的截图或手动填');
     }).catch(function (err) {
       $('ocrStatus').textContent = '识别失败：' + (err && err.message ? err.message : err);
       toast('OCR 失败，可直接手动填');
@@ -748,6 +1130,15 @@
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.addEventListener('click', function () { switchTab(t.getAttribute('data-tab')); }); });
     $('cmpSel').addEventListener('change', function () { state.compareId = this.value || null; saveLS(); renderAll(); });
     $('btnShare').addEventListener('click', exportShare);
+    Array.prototype.forEach.call(document.querySelectorAll('#dcMode .segbtn'), function (b) {
+      b.addEventListener('click', function () {
+        var m = b.getAttribute('data-mode') || 'season';
+        if (state.mode === m) return;
+        state.mode = m;
+        Array.prototype.forEach.call(document.querySelectorAll('#dcMode .segbtn'), function (x) { x.classList.toggle('on', x.getAttribute('data-mode') === m); });
+        renderDataCard();
+      });
+    });
     $('btnPhoto').addEventListener('click', function () { $('photoFile').click(); });
     $('photoFile').addEventListener('change', function () { setPhotoFromFile(this.files && this.files[0]); this.value = ''; });
     $('profForm').addEventListener('submit', onSave);
@@ -765,7 +1156,10 @@
     $('btnOcrToForm').addEventListener('click', function () {
       if (!state.ocrParsed) { toast('先识别一张截图'); return; }
       var f = {}, n = 0;
-      Object.keys(state.ocrParsed).forEach(function (k) { if (state.ocrParsed[k] != null) { f[k] = state.ocrParsed[k]; n++; } });
+      ['adr', 'hs', 'rating', 'kd', 'apr', 'rws', 'kast', 'fkr', 'winRate', 'matches', 'name', 'season'].forEach(function (k) {
+        if (state.ocrParsed[k] != null) { f[k] = state.ocrParsed[k]; n++; }
+      });
+      state.pendingExt = (state.ocrParsed.ext && typeof state.ocrParsed.ext === 'object') ? state.ocrParsed.ext : null;
       if (!f.source) f.source = '截图识别';
       fillForm(f); toast(n ? '已填入 ' + n + ' 项' : '没有可填的项');
     });
@@ -801,5 +1195,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg };
+  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf };
 })();
