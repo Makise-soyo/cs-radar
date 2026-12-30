@@ -1,2 +1,2 @@
-# CS 雷达 v23 整包（v22 全部分榜按场均 + 综合分新增段位附加分：D=0/C/C+/C++/B…/A…/S/SS/SSS 折算档位，每档 +0.025 Rating 封顶 +0.15，没填段位按 0，支持天梯分估算，OCR 带「段位/等级」标签时自动识别，榜单显示段位标签，复制战绩/刻度说明/README 同步；一次性清空旧档案：升级后首次打开自动清掉本机所有档案/照片/指纹（保留账号登录），数据纪元 reset-v23；资源版本 v=23；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/MzSmVWqZuB => @tar
+# CS 雷达 v24 整包（新增 Supabase 云端后端：昵称+口令账号存云端（bcrypt），全站共享档案榜单、每人只改删自己的、站长可删任意；头像照片同步云端；游客模式可先记本机，首次登录自动上传合并且同人同赛季同数据去重合并；档案/照片/账号操作全部走 csr_* RPC，需要站长先在 Supabase SQL Editor 执行 supabase/cs_radar_schema.sql 一次；包含 v23 段位附加分与全部分榜按场均；资源版本 v=24；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/4qqsMM3kVu => @tar
