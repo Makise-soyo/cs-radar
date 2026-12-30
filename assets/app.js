@@ -878,9 +878,9 @@
     return ['kpr', 'surviving', 'adr', 'kast', 'impact', 'rating', 'rws'].map(function (k) { return raw[k] == null ? '-' : Number(raw[k]).toFixed(2); }).join('|');
   }
   function dedupeProfiles(list) {
-    // 同一批里数据完全一样的档案（重复照片/重复导入）只算一条
+    // 同一赛季里数据完全一样的档案（重复照片/重复导入）只算一条
     var seen = {}, out = [];
-    list.forEach(function (q) { var sg = rawSig(q.raw); if (!seen[sg]) { seen[sg] = 1; out.push(q); } });
+    list.forEach(function (q) { var sg = seasonBucketOf(q).key + '#' + rawSig(q.raw); if (!seen[sg]) { seen[sg] = 1; out.push(q); } });
     return out;
   }
   function boardSeasons() {
@@ -898,7 +898,7 @@
     allProfiles().forEach(function (p) {
       if (!p) return;
       var b = seasonBucketOf(p);
-      if (seasonKey && b.key !== seasonKey) return;
+      if (seasonKey && seasonKey !== '__all__' && b.key !== seasonKey) return;
       var k = String(p.name || '').trim().toLowerCase();
       if (!k) return;
       if (!map[k]) { map[k] = { name: p.name, list: [] }; order.push(k); }
@@ -922,9 +922,13 @@
       list.forEach(function (q) { if (q.matches != null && isFinite(Number(q.matches))) { matches += Number(q.matches); hasM = true; } });
       var rep = list.slice().sort(function (a, b) { return String(b.updated || '').localeCompare(String(a.updated || '')); })[0];
       var bk = seasonBucketOf(rep);
+      // 总排名里标出这个人打过哪些赛季
+      var seasons = [], seenS = {};
+      list.forEach(function (q) { var b2 = seasonBucketOf(q); if (!seenS[b2.key]) { seenS[b2.key] = 1; seasons.push({ key: b2.key, label: b2.label, rank: b2.rank }); } });
+      seasons.sort(function (a, b) { return b.rank - a.rank; });
       rows.push({
         name: g.name, comp: comp, avg: avg, matches: hasM ? matches : null, rep: rep,
-        seasonKey: bk.key, seasonLabel: bk.label,
+        seasonKey: bk.key, seasonLabel: bk.label, seasons: seasons,
         demo: list.every(function (q) { return q.demo; }),
         server: list.some(function (q) { return q.server; }),
         count: list.length
@@ -937,28 +941,32 @@
     var box = $('boardList'), hint = $('boardHint'), tabs = $('boardTabs');
     if (!box) return;
     var seasons = boardSeasons();
+    var tabList = (seasons.length ? [{ key: '__all__', label: '总排名', rank: 99999 }] : []).concat(seasons);
     var actP = getProfile(state.activeId);
     var actKey = actP ? seasonBucketOf(actP).key : null;
     var cur = state.boardSeason;
-    if (!cur || !seasons.some(function (s) { return s.key === cur; })) {
-      cur = (actKey && seasons.some(function (s) { return s.key === actKey; })) ? actKey : (seasons.length ? seasons[0].key : null);
+    if (!cur || !tabList.some(function (s) { return s.key === cur; })) {
+      cur = (actKey && seasons.some(function (s) { return s.key === actKey; })) ? actKey : (tabList.length ? tabList[0].key : null);
       state.boardSeason = cur;
     }
     if (tabs) {
-      tabs.innerHTML = seasons.map(function (s) { return '<button class="btab' + (s.key === cur ? ' on' : '') + '" type="button" data-sk="' + esc(s.key) + '">' + esc(s.label) + '</button>'; }).join('');
-      tabs.hidden = !seasons.length;
+      tabs.innerHTML = tabList.map(function (s) { return '<button class="btab' + (s.key === cur ? ' on' : '') + '" type="button" data-sk="' + esc(s.key) + '">' + esc(s.label) + '</button>'; }).join('');
+      tabs.hidden = !tabList.length;
       Array.prototype.forEach.call(tabs.querySelectorAll('.btab'), function (el) {
         el.addEventListener('click', function () { state.boardSeason = el.getAttribute('data-sk'); renderBoard(); });
       });
     }
+    var isAll = cur === '__all__';
     var rows = cur ? boardOf(cur) : [];
-    var curLabel = seasons.length ? (seasons.filter(function (s) { return s.key === cur; })[0] || seasons[0]).label : '';
+    var curLabel = isAll ? '总排名' : (tabList.filter(function (s) { return s.key === cur; })[0] || tabList[0] || { label: '' }).label;
     var myRank = 0;
     if (actP) {
       var an = String(actP.name || '').trim().toLowerCase();
-      rows.forEach(function (r, i) { if (actKey === r.seasonKey && an === String(r.name || '').trim().toLowerCase() && !myRank) myRank = i + 1; });
+      rows.forEach(function (r, i) { if ((isAll || actKey === r.seasonKey) && an === String(r.name || '').trim().toLowerCase() && !myRank) myRank = i + 1; });
     }
-    if (hint) hint.textContent = rows.length ? (curLabel + ' 赛季榜 · ' + rows.length + ' 人上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · 综合分 = 六维各折 0~100 取平均（至少 3 项）· 按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数 · RWS 仅展示不计分') : '';
+    if (hint) hint.textContent = rows.length
+      ? (curLabel + (isAll ? '（全部赛季拉通）' : ' 赛季榜') + ' · ' + rows.length + ' 人上榜' + (myRank ? ' · 你当前第 ' + myRank + ' 名' : '') + ' · 综合分 = 六维各折 0~100 取平均（至少 3 项）· ' + (isAll ? '同名跨赛季取平均，同赛季重复照片/相同数据只算一条' : '按赛季分开排，同名同赛季多条自动合并，重复照片不重复计数') + ' · RWS 仅展示不计分')
+      : '';
     if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">这个赛季还没有能上榜的档案（六维至少填 3 项才会进榜）</div>'; return; }
     var actName = actP ? String(actP.name || '').trim().toLowerCase() : '';
     box.innerHTML = rows.map(function (r, i) {
@@ -968,12 +976,13 @@
       if (r.demo) tags += '<span class="pi-tag tdemo">示例</span>';
       if (r.server) tags += '<span class="pi-tag t5e">5E</span>';
       if (!r.demo && !r.server) tags += '<span class="pi-tag tw">' + esc(r.rep.source || '本机') + '</span>';
+      if (isAll) r.seasons.forEach(function (s) { tags += '<span class="pi-tag tseason">' + esc(s.label) + '</span>'; });
       if (r.count > 1) tags += '<span class="pi-tag">' + r.count + ' 条</span>';
       var stats = AXES.map(function (a) {
         var v = r.avg[a.key];
         return '<span class="bstat"><small>' + esc(a.label) + '</small><b>' + (v == null ? '—' : fmtVal(a, v) + a.unit) + '</b></span>';
       }).join('') + '<span class="bstat brws"><small>RWS</small><b>' + (r.avg.rws == null ? '—' : Number(r.avg.rws).toFixed(2)) + '</b></span>';
-      var on = actName && actKey === r.seasonKey && actName === String(r.name || '').trim().toLowerCase();
+      var on = actName && (isAll || actKey === r.seasonKey) && actName === String(r.name || '').trim().toLowerCase();
       return '<button class="brow' + cls + (on ? ' on' : '') + '" type="button" data-id="' + esc(r.rep.id) + '">' +
         '<span class="brank">' + rk + '</span>' +
         '<span class="bwho"><span class="bn">' + esc(r.name) + '</span><span class="btags">' + tags + '</span></span>' +
@@ -1007,11 +1016,15 @@
     var lines = [];
     lines.push('【CS 雷达】' + (p.name || '无名') + (season ? ' · ' + season : ''));
     var comp = compositeOf(p.raw || {});
+    var nk = String(p.name || '').trim().toLowerCase();
     var rows = boardOf(bk.key), rank = 0;
-    rows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === String(p.name || '').trim().toLowerCase()) rank = rank || (i + 1); });
+    rows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === nk) rank = rank || (i + 1); });
+    var allRows = boardOf('__all__'), allRank = 0;
+    allRows.forEach(function (r, i) { if (String(r.name || '').trim().toLowerCase() === nk) allRank = allRank || (i + 1); });
     var head = [];
     if (comp != null) head.push('综合 ' + comp.toFixed(1) + ' 分');
     if (rank) head.push(bk.label + ' 赛季榜第 ' + rank + ' 名');
+    if (allRank) head.push('总排名第 ' + allRank + ' 名');
     if (head.length) lines.push(head.join(' · '));
     var sc = [];
     AXES.forEach(function (a) { var v = p.raw ? p.raw[a.key] : null; if (v != null && isFinite(Number(v))) sc.push(a.label + ' ' + fmtVal(a, v) + a.unit); });
