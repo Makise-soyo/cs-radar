@@ -216,7 +216,8 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .bscore{display:flex;flex-direction:column;align-items:center;line-height:1.05}
 .bscore b{font:900 24px var(--mono);font-style:italic;color:#ffd684}
 .bscore small{font-size:10.5px;color:var(--dim)}
-.bstats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.bstats{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.bstat.brws b{color:#8fd3ff}
 .bstat{display:flex;flex-direction:column;gap:1px;min-width:0}
 .bstat small{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bstat b{font:700 12.5px var(--mono);white-space:nowrap}
@@ -268,7 +269,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
   .arow .astat small{display:none}
   .brow{grid-template-columns:28px minmax(0,1fr) 62px;row-gap:8px}
   .bscore b{font-size:20px}
-  .bstats{grid-column:2/-1;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .bstats{grid-column:2/-1;grid-template-columns:repeat(4,minmax(0,1fr))}
   .frow.two label:first-child{grid-column:1/-1}
   .modal{padding:0;align-items:flex-end}
   .modal-panel{width:100%;max-height:94vh;border-radius:16px 16px 0 0}

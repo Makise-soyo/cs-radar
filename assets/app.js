@@ -93,6 +93,11 @@
       if (out.raw[k] != null) out.ext[k] = out.raw[k];
     });
     if (out.raw.multi == null) { var mm = multiFromExt(out.ext, out.matches, out.raw.kpr); if (mm != null) out.raw.multi = mm; }
+    if (out.raw.kd == null && out.ext.avgKill && out.ext.avgDeath) out.raw.kd = Math.round(out.ext.avgKill / out.ext.avgDeath * 100) / 100;
+    if (out.raw.apr == null && out.ext.avgAssist != null && out.ext.avgKill && out.raw.kpr) {
+      var rdsN = Number(out.ext.avgKill) / Number(out.raw.kpr);
+      if (rdsN > 0) out.raw.apr = Math.round(Number(out.ext.avgAssist) / rdsN * 100) / 100;
+    }
     if (extra) Object.keys(extra).forEach(function (k) { out[k] = extra[k]; });
     return out;
   }
@@ -769,6 +774,10 @@
         list.forEach(function (q) { var v = q.raw ? q.raw[a.key] : null; if (v != null && isFinite(Number(v))) { s += Number(v); n++; } });
         if (n) avg[a.key] = Math.round(s / n * 100) / 100;
       });
+      // RWS 不算进六维综合分，但作为第 7 项数据一起汇总展示
+      var rs = 0, rn = 0;
+      list.forEach(function (q) { var v = q.raw ? q.raw.rws : null; if (v != null && isFinite(Number(v))) { rs += Number(v); rn++; } });
+      avg.rws = rn ? Math.round(rs / rn * 100) / 100 : null;
       var comp = compositeOf(avg);
       if (comp == null) return;
       var matches = 0, hasM = false;
@@ -794,7 +803,7 @@
     var box = $('boardList'), hint = $('boardHint');
     if (!box) return;
     var rows = boardOf();
-    if (hint) hint.textContent = rows.length ? (rows.length + ' 人上榜 · 综合分 = 六维各自折 0~100 后取平均（至少 3 项）· 同名多赛季自动合并') : '';
+    if (hint) hint.textContent = rows.length ? (rows.length + ' 人上榜 · 综合分 = 六维各自折 0~100 后取平均（至少 3 项）· 同名多赛季自动合并 · RWS 仅展示不计分') : '';
     if (!rows.length) { box.innerHTML = '<div class="radar-empty" style="padding:26px 10px">还没有能上榜的档案（六维至少填 3 项才会进榜）</div>'; return; }
     var actP = getProfile(state.activeId);
     var actName = actP ? String(actP.name || '').trim().toLowerCase() : '';
@@ -810,7 +819,7 @@
       var stats = AXES.map(function (a) {
         var v = r.avg[a.key];
         return '<span class="bstat"><small>' + esc(a.label) + '</small><b>' + (v == null ? '—' : fmtVal(a, v) + a.unit) + '</b></span>';
-      }).join('');
+      }).join('') + '<span class="bstat brws"><small>RWS</small><b>' + (r.avg.rws == null ? '—' : Number(r.avg.rws).toFixed(2)) + '</b></span>';
       var on = actName && actName === String(r.name || '').trim().toLowerCase();
       return '<button class="brow' + cls + (on ? ' on' : '') + '" type="button" data-id="' + esc(r.rep.id) + '">' +
         '<span class="brank">' + rk + '</span>' +
@@ -944,6 +953,11 @@
     if (state.pendingExt && typeof state.pendingExt === 'object') Object.keys(state.pendingExt).forEach(function (k) { if (state.pendingExt[k] != null) ext[k] = state.pendingExt[k]; });
     ['kpr', 'surviving'].forEach(function (k) { if (raw[k] != null) ext[k] = raw[k]; });
     if (raw.multi == null) { var mCalc = multiFromExt(ext, mMatches, raw.kpr); if (mCalc != null) raw.multi = mCalc; }
+    if (raw.kd == null && ext.avgKill && ext.avgDeath) raw.kd = Math.round(ext.avgKill / ext.avgDeath * 100) / 100;
+    if (raw.apr == null && ext.avgAssist != null && ext.avgKill && raw.kpr) {
+      var rdsS = Number(ext.avgKill) / Number(raw.kpr);
+      if (rdsS > 0) raw.apr = Math.round(Number(ext.avgAssist) / rdsS * 100) / 100;
+    }
     var valid = AXES.filter(function (a) { return raw[a.key] != null; }).length;
     if (valid < 3) { toast('六维里至少填 3 项（KPR / Surviving / ADR / KAST / Multi-kill / Rating）'); return; }
     var seasonStr = ($('fSeason') && $('fSeason').value ? $('fSeason').value : '').trim();
@@ -1065,6 +1079,7 @@
     out.impact = grab([/(?:IMPACT|回合影响)[^\d\n]{0,10}(\d(?:\.\d{1,2})?)/i], t);
     out.surviving = grab([/(?:SURVIV\w*|存活率)[^\d\n]{0,10}(\d{1,3}(?:\.\d{1,2})?)/i], t);
     if (out.surviving != null && out.surviving > 1) out.surviving = Math.round(out.surviving) / 100;
+    out.multi = grab([/(?:多杀回合|多杀率|多杀占比|Multi[\s-]?kill)[^\d\n]{0,10}(\d{1,2}(?:\.\d{1,2})?)/i], t);
     if (out.kd == null) {
       var k = grab([/(?:场均击杀|平均击杀)[^\d\n]{0,10}(\d{1,2}(?:\.\d{1,2})?)/], t);
       var d = grab([/(?:场均死亡|平均死亡)[^\d\n]{0,10}(\d{1,2}(?:\.\d{1,2})?)/], t);
@@ -1085,18 +1100,24 @@
       if (kpr != null) { ext.kpr = kpr; out.kpr = kpr; }
       if (imp != null) { ext.impact = imp; out.impact = imp; }
       if (surv != null) { ext.surviving = surv; out.surviving = surv; }
-      var lines = t.split(/\n/);
+      // 去掉空行（不同 OCR 版本有的会在每行之间插空行，导致“上一行”取到空串）
+      var lines = t.split(/\n/).map(function (ln) { return String(ln || '').replace(/\s+/g, ' ').trim(); }).filter(function (ln) { return ln.length > 0; });
+      function nearLine(idx, step) { for (var q = idx + step; q >= 0 && q < lines.length; q += step) { if (lines[q]) return lines[q]; } return ''; }
       var i, j;
-      // K/D、爆头率、KAST：值在标签上一行（“1.22 51% 69%” 在 “K/D 爆头率 KAST” 上面）
-      for (i = 1; i < lines.length; i++) {
-        var lab = (lines[i] || '').replace(/\s+/g, '');
+      // K/D、爆头率、KAST：值在标签上一行（“1.22 51% 69%” 在 “K/D 爆头率 KAST” 上面），也兼容值在下一行
+      for (i = 0; i < lines.length; i++) {
+        var lab = lines[i].replace(/\s+/g, '');
         if (/K\/D/.test(lab) && /(爆头|KAST)/i.test(lab)) {
-          var ns = numsInLine(lines[i - 1]);
-          if (ns.length >= 3) {
-            if (ns[0] > 0 && ns[0] < 10) out.kd = ns[0];
-            if (ns[1] > 0 && ns[1] <= 100) out.hs = ns[1];
-            if (ns[2] > 0 && ns[2] <= 100) out.kast = ns[2];
-          }
+          [nearLine(i, -1), nearLine(i, 1)].forEach(function (vl) {
+            if (!vl) return;
+            var ns = numsInLine(vl);
+            if (ns.length >= 3) {
+              var a3 = ns[ns.length - 3], b3 = ns[ns.length - 2], c3 = ns[ns.length - 1];
+              if (out.kd == null && a3 > 0 && a3 < 10) out.kd = a3;
+              if (out.hs == null && b3 > 0 && b3 <= 100) out.hs = b3;
+              if (out.kast == null && c3 > 0 && c3 <= 100) out.kast = c3;
+            }
+          });
         }
       }
       // 同一行三个均值：场均击杀 / 场均死亡 / 场均助攻
@@ -1143,6 +1164,12 @@
       if (rm) ext.roleMain = roleMap[rm[1]] || rm[1];
       if (rm || rs) ext.role = [rm && rm[1], rs && rs[1]].filter(Boolean).join(' · ');
       if (out.kpr != null && ext.avgKill != null && out.matches != null && ext.mk3 != null) out.multi = multiFromExt(ext, out.matches, out.kpr);
+      // 助攻/回合 = 场均助攻 ÷ 总回合（总回合 ≈ 场均击杀 ÷ KPR）；K/D = 场均击杀 ÷ 场均死亡
+      if (out.apr == null && ext.avgAssist != null && ext.avgKill && out.kpr) {
+        var rds = Number(ext.avgKill) / Number(out.kpr);
+        if (rds > 0) out.apr = Math.round(Number(ext.avgAssist) / rds * 100) / 100;
+      }
+      if (out.kd == null && ext.avgKill && ext.avgDeath) out.kd = Math.round(Number(ext.avgKill) / Number(ext.avgDeath) * 100) / 100;
       if (Object.keys(ext).length) out.ext = ext;
     }
 
@@ -1159,6 +1186,7 @@
     if (out.kpr != null && (out.kpr < 0.05 || out.kpr > 2.5)) out.kpr = null;
     if (out.impact != null && (out.impact < 0.2 || out.impact > 3)) out.impact = null;
     if (out.surviving != null && (out.surviving < 0.05 || out.surviving > 1)) out.surviving = null;
+    if (out.multi != null && (out.multi < 0.5 || out.multi > 40)) out.multi = null;
     return out;
   }
 
