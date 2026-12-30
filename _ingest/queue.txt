@@ -1,2 +1,2 @@
-# CS 雷达 v7 整包（OCR 七项全自动读：KPR/Surviving/ADR/KAST/Multi-kill/Rating/RWS + 自动补算多杀/助攻回合/KD；OCR 空行容错；榜单每行展示 7 项含 RWS；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/AGqH3fMLo6 => @tar
+# CS 雷达 v8 整包（破缓存：index.html 资源改 assets/app.js?v=8 / style.css?v=8 + no-store meta，解决手机打开还是旧版没榜单/OCR 不读七项的缓存问题；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/qv4UCSWFup => @tar
