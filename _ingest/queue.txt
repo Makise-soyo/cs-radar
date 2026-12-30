@@ -1,2 +1,2 @@
-# CS 雷达 v26 整包（年份限制从「只收 2026」放开为「2024 年及以后」，支持 24 S1 这种两位年份写法；前端 + 云端校验 + 文案同步；注意需站长再到 Supabase SQL Editor 跑一次新版 supabase/cs_radar_schema.sql 才会接受 2024/2025 档案；资源版本 v=26；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/XZJdPzLGlV => @tar
+# CS 雷达 v27 综合分改造：段位 60% + 数据 40% 加权；数据分按 HLTV 2.0 近似 + 首杀/残局/多杀修正，场次 50 场起步每 20 场一档放大；段位按 5E 官方区间查表（D/C/C+/C++/B/B+/B++/A/A+/A++/S/SS/SSS，+、++ 各 1/3 档，2025 旧体系 S+ 半档）；资源版本 v=27；不含 .github / _ingest
+https://aka.doubaocdn.com/s/ASDtSTk5Ks => @tar
