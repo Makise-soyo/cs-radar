@@ -1,2 +1,2 @@
-# CS 雷达 v24 整包（新增 Supabase 云端后端：昵称+口令账号存云端（bcrypt），全站共享档案榜单、每人只改删自己的、站长可删任意；头像照片同步云端；游客模式可先记本机，首次登录自动上传合并且同人同赛季同数据去重合并；档案/照片/账号操作全部走 csr_* RPC，需要站长先在 Supabase SQL Editor 执行 supabase/cs_radar_schema.sql 一次；包含 v23 段位附加分与全部分榜按场均；资源版本 v=24；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/4qqsMM3kVu => @tar
+# CS 雷达 v25 整包（后端切换到独立专用 Supabase 新项目 almjvjsqoblyczrcagte；保留 v24 云端账号/共享榜单/头像照片同步/游客本地自动上传合并；档案/照片/账号操作走 csr_* RPC；需要站长在新项目 SQL Editor 执行 supabase/cs_radar_schema.sql 一次；资源版本 v=25；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/NPDl2VGiga => @tar
