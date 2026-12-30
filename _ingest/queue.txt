@@ -1,2 +1,2 @@
-# CS 雷达 v14 整包（存活率专项：OCR 缺字段自动换灰度+对比增强+更大分辨率再识一遍补缺；surviving 标签错认（SURV1W1NG/5URV 等）更宽容；实在读不出用 存活率 = 1 − KPR ÷ K/D 反推，旧档打开也自动补；资源版本 v=14；不含 .github / _ingest）
-https://aka.doubaocdn.com/s/MqwVJk1zlV => @tar
+# CS 雷达 v15 整包（批量上传多张截图：逐张 OCR 直接建档、重复照片（同图指纹）/同昵称同赛季同数据自动跳过不重复计数；榜单按赛季分开排名，顶部赛季切换按钮；资源版本 v=15；不含 .github / _ingest）
+https://aka.doubaocdn.com/s/lIZye7bogc => @tar
