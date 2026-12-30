@@ -8,7 +8,7 @@
 <title>CS 雷达 · CS2 数据图</title>
 <meta name="description" content="CS2 选手数据图：左六维雷达环绕数值 + 右 ID / 段位排名，支持 5E 战绩自动拉取、截图识别或手动导入，朋友也能用，可导出 1600×900 数据图 PNG。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d10'/%3E%3Cpolygon points='16,4 26,10 26,22 16,28 6,22 6,10' fill='none' stroke='%23ff7a2f' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ff7a2f'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/style.css?v=12">
+<link rel="stylesheet" href="assets/style.css?v=13">
 </head>
 <body>
 
@@ -153,12 +153,12 @@
           </div>
           <pre id="ocrText" class="ocr-text"></pre>
         </div>
-        <div class="hint-line">识别不出来的数字可以直接切到「手动填写」补。截图上有「昵称 / 游戏名称：xxx」和「2025 S4 赛季」这类字样会一起读出来（赛季填进表单就能看全年图）。雷达六维按视频数据图读：<code>KPR</code> <code>Surviving</code> <code>ADR</code> <code>KAST</code> <code>Multi-kill</code> <code>Rating</code>，<code>RWS</code> 单独进下方横条；另外也会读 <code>HS%</code> <code>K/D</code> <code>首杀率</code>，以及 3/4/5 杀数（用来算 Multi-kill）。</div>
+        <div class="hint-line">识别不出来的数字可以直接切到「手动填写」补。截图上有「昵称 / 游戏名称：xxx」和「2025 S4 赛季」这类字样会一起读出来（赛季填进表单就能看全年图）。雷达六维按视频数据图读：<code>KPR</code> <code>Surviving</code> <code>ADR</code> <code>KAST</code> <code>IMPACT</code> <code>Rating</code>，<code>RWS</code> 单独进下方横条；另外也会读 <code>HS%</code> <code>K/D</code> <code>首杀率</code>、3/4/5 杀数、场均杀/死/助。</div>
       </div>
 
       <!-- 手动填写（截图识别和手动共用表单） -->
       <div class="pane" id="pane-manual" hidden>
-        <div class="hint-line">雷达六维照 BV1ChCRzQE4Q 那张数据图来，顺时针从顶部：<b>KPR / Surviving（存活率）/ ADR / KAST / Multi-kill（多杀回合 %）/ Rating</b>，至少填 3 项就能成图；<b>RWS</b> 画在雷达下面那条横条上（以 10 为起点，高于 10 往右绿、低于 10 往左红）。Multi-kill 没填时，如果存档里有 3/4/5 杀数和场次会自动算。</div>
+        <div class="hint-line">雷达六维照 BV1ChCRzQE4Q 那张数据图来，顺时针从顶部：<b>KPR / Surviving（存活率）/ ADR / KAST / IMPACT（回合影响）/ Rating</b>，至少填 3 项就能成图；<b>RWS</b> 画在雷达下面那条横条上（以 10 为起点，高于 10 往右绿、低于 10 往左红）。</div>
       </div>
 
       <form class="form" id="profForm" autocomplete="off" novalidate>
@@ -180,7 +180,7 @@
         </div>
         <div class="frow three">
           <label><span>KAST %（不白给率）</span><input id="fKast" type="number" step="0.1" min="0" max="100" inputmode="decimal" placeholder="70.1"></label>
-          <label><span>Multi-kill 多杀回合 %</span><input id="fMulti" type="number" step="0.01" min="0" max="100" inputmode="decimal" placeholder="6.7"></label>
+          <label><span>IMPACT（回合影响）</span><input id="fMulti" type="number" step="0.01" min="0" max="5" inputmode="decimal" placeholder="1.09"></label>
           <label><span>Rating</span><input id="fRating" type="number" step="0.01" min="0" max="5" inputmode="decimal" placeholder="1.08"></label>
         </div>
         <div class="frow three">
@@ -271,6 +271,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets/app.js?v=12"></script>
+<script src="assets/app.js?v=13"></script>
 </body>
 </html>
