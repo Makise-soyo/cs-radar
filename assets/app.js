@@ -1006,12 +1006,10 @@
       return '<div>' + esc(a.label) + '（' + esc(a.sub) + '）<span>' + a.min + ' → 0 分 · ' + a.max + ' → 100 分</span></div>';
     }).join('') +
       '<div>超过刻度封顶 100、低于封底 0；六维分数只用来画雷达图的形状。<span>雷达分数 = (数值 − 下限) ÷ (上限 − 下限) × 100</span></div>' +
-      '<div>榜单「综合分」不用六维平均，照 HLTV Rating 2.0 公开近似公式加权（1.00 = 平均水平）：<span>Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×(1−存活率) + 0.2372×IMPACT + 0.0032×ADR + 0.1587</span></div>' +
-      '<div>再叠加三项修正：<span>首杀修正 = (首杀率% − 10) × 0.02（封顶 ±0.10；没填首杀率时用 首杀数 ÷ (场次×21 回合) 估算）</span><span>残局修正 = (残局数 ÷ 场次 − 0.35) × 0.15（封顶 ±0.08）</span><span>多杀修正 = (多杀回合% − 5) × 0.015（封顶 ±0.06；多杀率由 3/4/5 杀数 ÷ 回合估算）</span>哪项没数据就按 0 计、不扣分。</div>' +
-      '<div>综合分按「段位 60% + 数据 40%」加权：<span>段位分</span> 按 5E 官方区间从低到高折算 D / C / C+ / C++ / B / B+ / B++ / A / A+ / A++ / S / SS / SSS（+、++ 各占 1/3 档，小段之间分数有区别；2025 旧体系 S+ 按半档；纯天梯分按赛季对应的官方区间查表映射），D=30 分、SSS≈93 分；没填段位就只走纯数据分，不打底。</div>' +
-      '<div>数据分先照 HLTV Rating 2.0 近似公式加权（1.00 = 平均水平）：<span>Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×(1−存活率) + 0.2372×IMPACT + 0.0032×ADR + 0.1587</span>，再叠三项修正：<span>首杀修正 = (首杀率% − 10) × 0.02（封顶 ±0.10）</span><span>残局修正 = (残局÷场 − 0.35) × 0.15（封顶 ±0.08）</span><span>多杀修正 = (多杀回合% − 5) × 0.015（封顶 ±0.06）</span>，哪项没数据按 0 计、不扣分。</div>' +
-      '<div>场次档位（50 场起步，每 20 场一级）：不满 50 场按最低档打底，数据偏离只留三成并向 50 分收；50–69 场 1 级、70–89 场 2 级（×1.1）、90–109 场 3 级（×1.2）、≥110 场 4 级封顶（×1.3），场次越多好数据的含金量越高。不计分的项：Rating 轴（平台综合值，不重复计分）、狙杀（已含在 KPR / ADR / IMPACT）、胜率（团队结果）、爆头率（打法风格）。</div>' +
-      '<div>综合分 = 段位分 × 0.6 + 数据分 × 0.4，封顶 0~100；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进综合榜；RWS 只展示不计分；分项榜（场均首杀 / 残局 / 狙杀 / 击杀）全部按场均排（残局数、狙杀数、总击杀都 ÷ 场次），同样按赛季分开排；站点只保留 2024 年及以后赛季的数据。</div>';
+      '<div>榜单「综合分」不用六维平均，按「<span>段位第一、数据第二</span>」算：每个段位占一段固定区间，<span>段位基分</span> 按 5E 官方区间从低到高折算 D / C / C+ / C++ / B / B+ / B++ / A / A+ / A++ / S / SS / SSS（+、++ 各占 1/3 档 = 3.33 分；2025 旧体系 S+ 按半档；纯天梯分按赛季对应官方区间查表），D=30 分、SSS=90 分，一个大段 10 分；没填段位就只走纯数据分，不打底。</div>' +
+      '<div>数据分（HLTV Rating 2.0 近似，1.00 = 平均水平）：<span>Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×(1−存活率) + 0.2372×IMPACT + 0.0032×ADR + 0.1587</span>，再叠三项修正：<span>首杀修正 = (首杀率% − 10) × 0.02（封顶 ±0.10；没填首杀率时用 首杀数 ÷ (场次×21 回合) 估算）</span><span>残局修正 = (残局÷场 − 0.35) × 0.15（封顶 ±0.08）</span><span>多杀修正 = (多杀回合% − 5) × 0.015（封顶 ±0.06）</span>，哪项没数据按 0 计、不扣分。</div>' +
+      '<div>数据分 = 50 + (基础 Rating + 三项修正 − 1) × 100 × 场次倍率。场次档位（50 场起步，每 20 场一级）：不满 50 场按最低档打底，偏离只留三成并向 50 分收；50–69 场 1 级（×1.0）、70–89 场 2 级（×1.1）、90–109 场 3 级（×1.2）、≥110 场 4 级封顶（×1.3）。不计分的项：Rating 轴（平台综合值，不重复计分）、狙杀（已含在 KPR / ADR / IMPACT）、胜率（团队结果）、爆头率（打法风格）。</div>' +
+      '<div>综合分 = 段位基分 + 数据分 × 0.033（最多 3.3 分，只在本段位内排先后，改不了段位排序）；例：B 档 50.0~53.3、B++ 档 56.7~60.0、A 档 60.0~63.3，段位高的永远排前面，同段位再比数据；核心五项（KPR / 存活率 / ADR / KAST / IMPACT）缺一项不进综合榜；RWS 只展示不计分；分项榜（场均首杀 / 残局 / 狙杀 / 击杀）全部按场均排（残局数、狙杀数、总击杀都 ÷ 场次），同样按赛季分开排；站点只保留 2024 年及以后赛季的数据。</div>';
   }
 
   function renderRecent() {
@@ -1063,20 +1061,18 @@
   }
 
   // ---------- 榜单（把所有人档案按昵称合并后按综合分排名） ----------
-  // 榜单综合分（B 方案）：段位 60% + 数据 40%；数据侧用 HLTV Rating 2.0 社区逆向权重近似（1.00 = 平均水平），
-  //   Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×DPR + 0.2372×IMPACT + 0.0032×ADR + 0.1587，DPR ≈ 1 − 存活率
-  // 综合分（B 方案）：段位分 × 0.6 + 数据分 × 0.4；数据分以 HLTV 2.0 近似公式为基础（1.00 = 平均水平），
-  //   折成百分制（平均 50）后按场次档位倍率放大偏离量；段位分按 5E 官方区间折算（D=30，SSS≈93）
+  // 榜单综合分（v28：段位第一、数据第二）：段位基分按 5E 官方区间折算（D=30 … SSS=90，每档 10 分，+、++ 各 1/3 档），
+  //   数据分（HLTV Rating 2.0 近似；Rating ≈ 0.0073×KAST + 0.3591×KPR − 0.5329×DPR + 0.2372×IMPACT + 0.0032×ADR + 0.1587，
+  //   DPR ≈ 1 − 存活率）折成百分制（平均 50）后，以 0~3.3 分只在本段位内排先后，保证段位高的永远排前面
   // Rating 轴本身是平台给的综合值，不参与计算（避免重复计分）；五项核心缺任意一项不进榜
   var ROUNDS_PER_MATCH = 21;   // 首杀数 → 首杀率估算用的场均回合（CS2 MR12 约 21 回合/场）
   var FKR_BASE = 10;           // 首杀率基准 10%
   var CLUTCH_BASE = 0.35;      // 残局基准 0.35 个/场
   var MULTI_BASE = 5;          // 多杀回合占比基准 5%
   var BASE_MATCHES = 50;       // 场次基线：不满 50 场按最低档打底；50 场起步，每 20 场一级
-  var TIER_SCORE_BASE = 30;    // 段位分起点：D 档 30 分
-  var TIER_SCORE_STEP = 10.5;  // 段位分每档跨度：SSS 档 = 30 + 6×10.5 ≈ 93
-  var W_TIER = 0.6;            // 综合分权重：段位 60%
-  var W_DATA = 0.4;            // 综合分权重：数据 40%
+  var TIER_SCORE_BASE = 30;    // 段位基分起点：D 档 30 分
+  var TIER_SCORE_STEP = 10;    // 每档位占 10 分区间：D=30 … SSS=90（+、++ 各占 1/3 档 = 3.33 分）
+  var DATA_IN_BAND = 0.033;    // 段内排序带宽：数据分 0~100 → 0~3.3 分，小于最小段位间距 3.33，保证段位高的永远排前面
   var BOARD_METRICS = [
     { key: 'comp',       label: '综合榜' },
     { key: 'fkrAvg',     label: '场均首杀' },
@@ -1122,6 +1118,11 @@
   function tierOfLevel(str, year) {
     var s = String(str == null ? '' : str).toUpperCase().replace(/\s+/g, '');
     if (!s) return null;
+    // 容错：带「段位 / 5E / 优先排位 / 冒号 / 全角符号」等前后缀时，先剔除字母数字加号以外的字符再识别
+    if (!/^(SSS|SS|S|A|B|C|D)(\d{1,2})?星?(\+{0,2})?$/.test(s) && !/^\d{3,4}(\.\d+)?$/.test(s)) {
+      var cleaned = s.replace(/[^A-Z0-9+]/g, '');
+      if (cleaned && /^(SSS|SS|S|A|B|C|D)(\d{1,2})?(\+{0,2})?$/.test(cleaned)) s = cleaned;
+    }
     var star = /^(SSS|SS|S)(\d{1,2})?星?$/.exec(s);
     if (star) {
       var baseS = star[1] === 'SSS' ? 6 : star[1] === 'SS' ? 5 : 4;
@@ -1147,7 +1148,7 @@
     for (var i = 0; i < cands.length; i++) { var t = tierOfLevel(cands[i], yr); if (t != null) return t; }
     return null;
   }
-  // HLTV 2.0 近似基础 Rating（1.00 = 平均水平）；段位不再折成 Rating 附加，而是独立成段位分参与 60/40 加权
+  // HLTV 2.0 近似基础 Rating（1.00 = 平均水平）；段位独立成段位基分，数据只在段内排先后
   function hltvRatingOf(raw) {
     if (!raw) return null;
     var need = ['kpr', 'surviving', 'adr', 'kast', 'impact'];
@@ -1172,14 +1173,16 @@
     var lvl = Math.min(4, 1 + Math.floor((n - BASE_MATCHES) / 20));
     return { level: lvl, mult: 1 + 0.1 * (lvl - 1), label: '第 ' + lvl + ' 级' };
   }
-  // 段位档位 0~6 → 百分制段位分（D=30，SSS≈93，+ 号半档已含在 tier 里）
+  // 段位档位 0~6 → 段位基分（D=30，SSS=90，+、++ 各占 1/3 档 = 3.33 分）
   function tierScoreOf(tier) {
     if (tier == null || !isFinite(Number(tier))) return null;
     return TIER_SCORE_BASE + clampNum(Number(tier), 0, 6) * TIER_SCORE_STEP;
   }
-  // 综合分（B 方案：段位 60% + 数据 40%）：
-  //   数据侧：HLTV 2.0 基础 + 首杀/残局/多杀修正，折成百分制（平均 50），偏离量乘场次倍率放大/收缩
-  //   段位侧：段位档位折成段位分；没填段位就只走纯数据分，不掺段位打底
+  // 综合分（v28：段位第一、数据第二，段位区间内用数据排先后）：
+  //   段位侧：档位基分决定所在区间 [基分, 基分+10)，一个大段 = 10 分，小段（+、++）= 3.33 分
+  //   数据侧：HLTV 2.0 基础 + 首杀/残局/多杀修正，折成百分制（平均 50），偏离量乘场次倍率放大/收缩，
+  //           再按 0~100 映射成 0~9.9 分的段内次序（永远跨不过下一个档位）
+  //   没填段位就只走纯数据分，不掺段位打底
   //   首杀修正 = (首杀率% − 10) × 0.02，封顶 ±0.10；残局修正 = (残局÷场 − 0.35) × 0.15，封顶 ±0.08；
   //   多杀修正 = (多杀回合% − 5) × 0.015，封顶 ±0.06；哪项没数据按 0 计不扣分；狙杀/胜率/爆头率不计分
   function ratingPartsOf(raw, extra) {
@@ -1204,10 +1207,11 @@
     var dev = (rawFinal - 1) * 100;
     var dataScore = clampNum(50 + dev * mt.mult, 0, 100);
     var tSc = tierScoreOf(tier);
-    var comp = tSc == null ? dataScore : W_TIER * tSc + W_DATA * dataScore;
+    var inBand = clampNum(dataScore, 0, 100) * DATA_IN_BAND;   // 0~3.3 分，只在所属段位区间内排序
+    var comp = tSc == null ? dataScore : tSc + inBand;
     comp = Math.round(clampNum(comp, 0, 100) * 1000) / 1000;
     return { base: base, openAdj: openAdj, clutchAdj: clutchAdj, multiAdj: multiAdj, rankAdj: 0, tier: tier, bonus: bonus, rawFinal: rawFinal,
-      matchesTier: mt, conf: mt.mult, smallSample: mt.level === 0, tierScore: tSc, dataScore: dataScore,
+      matchesTier: mt, conf: mt.mult, smallSample: mt.level === 0, tierScore: tSc, inBand: inBand, dataScore: dataScore,
       final: rawFinal, comp: comp, fkr: fkr, clutchPerMatch: cpm, multi: multi };
   }
   function compositeOf(avgRaw, extra) {
@@ -1333,7 +1337,7 @@
     if (metric === 'clutchAvg') return '残局榜 = 残局数合计 ÷ 场次合计（按场均残局排，同分场次多在前）';
     if (metric === 'awpAvg') return '狙杀榜 = 狙杀数合计 ÷ 场次合计（按场均狙杀排，同分场次多在前）';
     if (metric === 'killAvg') return '击杀榜 = 总击杀数合计 ÷ 场次合计（按场均击杀排，同分场次多在前）';
-    return '综合分 = 段位分 × 0.6 + 数据分 × 0.4；数据分按 HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权）叠首杀（±0.10）/ 残局（±0.08）/ 多杀（±0.06）修正，场次按 50 场起步每 20 场一档放大 · Rating 轴不重复计分，核心五项缺一不进榜 · RWS 只展示不计分';
+    return '综合分 = 段位基分 + 数据分 × 0.033（段位第一、数据第二：段位高的必排前面，同段位再比数据）；段位按 5E 官方区间折算 D=30 … SSS=90（+、++ 各 1/3 档）；数据分按 HLTV Rating 2.0 近似（KPR / 存活率 / ADR / KAST / IMPACT 加权）叠首杀（±0.10）/ 残局（±0.08）/ 多杀（±0.06）修正，场次按 50 场起步每 20 场一档放大 · Rating 轴不重复计分，核心五项缺一不进榜 · RWS 只展示不计分';
   }
   function metricBigSmall(r, metric) {
     var mv = r.mv || {};
@@ -1399,7 +1403,10 @@
       if (!r.demo && !r.server) tags += '<span class="pi-tag tw">' + esc(r.rep.source || '本机') + '</span>';
       if (r.rep && r.rep.cloud && r.rep.owner && r.rep.owner !== state.me && r.rep.ownerName) tags += '<span class="pi-tag">' + esc(r.rep.ownerName) + '</span>';
       var tierTxt = (r.rep && r.rep.elo && r.rep.elo.level) ? String(r.rep.elo.level) : ((r.rep && extOf(r.rep).grade) ? String(extOf(r.rep).grade) : '');
-      if (tierTxt) tags += '<span class="pi-tag">段位 ' + esc(tierTxt) + '</span>';
+      if (tierTxt) {
+        var tierOk = tierOfProfile(r.rep) != null;
+        tags += '<span class="pi-tag">段位 ' + esc(tierTxt) + (tierOk ? '' : '（未识别，按纯数据分）') + '</span>';
+      }
       if (isAll) r.seasons.forEach(function (s) { tags += '<span class="pi-tag tseason">' + esc(s.label) + '</span>'; });
       if (r.count > 1) tags += '<span class="pi-tag">' + r.count + ' 条</span>';
       var stats;
@@ -1470,7 +1477,7 @@
       var smpTxt = pRp.smallSample ? '，不足 50 场打底计入' : (pRp.matchesTier && pRp.matchesTier.level > 0 ? '，场次 ' + pRp.matchesTier.label : '');
       var lvTxt = (p.elo && p.elo.level) ? '，段位 ' + p.elo.level : (extOf(p).grade ? '，段位 ' + extOf(p).grade : '');
       if (pRp.tierScore != null) {
-        head.push('综合 ' + comp.toFixed(1) + ' 分（段位分 ' + pRp.tierScore.toFixed(1) + ' / 数据分 ' + pRp.dataScore.toFixed(1) + '，60/40 加权' + adjTxt + smpTxt + lvTxt + '）');
+        head.push('综合 ' + comp.toFixed(1) + ' 分（段位基分 ' + pRp.tierScore.toFixed(1) + ' + 段内数据 ' + pRp.inBand.toFixed(2) + '，数据分 ' + pRp.dataScore.toFixed(1) + adjTxt + smpTxt + lvTxt + '）');
       } else {
         head.push('综合 ' + comp.toFixed(1) + ' 分（纯数据分 ' + pRp.dataScore.toFixed(1) + adjTxt + smpTxt + lvTxt + '）');
       }
