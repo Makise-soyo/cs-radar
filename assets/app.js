@@ -103,6 +103,15 @@
     return '';
   }
   function logoutAcc() { state.me = null; saveSession(); }
+  function wipeLocalAll() {
+    if (!window.confirm('确定清空这台设备上的全部数据吗？\n（账号 + 所有本机档案 + 照片，清完回到初始示例状态，找不回来）')) return;
+    state.local = []; state.accounts = []; state.me = null; state.photos = {};
+    state.activeId = null; state.compareId = null; state.editingId = null; state.pendingDraft = null;
+    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(ACC_KEY); localStorage.removeItem(SESS_KEY); localStorage.removeItem(PHOTO_KEY); } catch (e) {}
+    closeAccountModal(); if (!$('modal').hidden) closeModal();
+    renderAll();
+    toast('已清空本机数据，回到初始状态');
+  }
   function delProfile(id) {
     var q = getProfile(id); if (!q) return;
     if (!isMine(q)) { toast('只能删除自己账号下的档案'); return; }
@@ -1229,30 +1238,50 @@
       if (k != null && d) out.kd = Math.round(k / d * 100) / 100;
     }
 
-    // 兜底扫描：同一行里「标签 数字」成对出现（不管是不是 5E 布局；OCR 把字母认成 0/1/5/7/4 也尽量认回来）
+    // 兜底扫描（同行成对 + 跨行窗口）：OCR 认错的字母（0→O、1→I、5→S、7→T、4→A、AOR≈ADR、SURV1V1NG）尽量认回来
     (function () {
+      function fixTok(tok) {
+        tok = String(tok || '');
+        return tok.length >= 3 ? tok.replace(/0/g, 'O').replace(/1/g, 'I').replace(/5/g, 'S').replace(/7/g, 'T').replace(/4/g, 'A') : tok;
+      }
       function applyLabelVal(rawLabel, val) {
         if (!isFinite(val)) return;
-        var k = String(rawLabel || '').toUpperCase().replace(/[^A-Z0-9\u4e00-\u9fa5]/g, '')
-          .replace(/0/g, 'O').replace(/1/g, 'I').replace(/5/g, 'S').replace(/7/g, 'T').replace(/4/g, 'A');
-        if (/SURV|存活|生存/.test(k)) { var sv = val > 1 ? val / 100 : val; if (out.surviving == null && sv >= 0.05 && sv <= 1) out.surviving = Math.round(sv * 1000) / 1000; return; }
-        if (/KAST|不白给/.test(k)) { if (out.kast == null && val > 0 && val <= 100) out.kast = val; return; }
-        if (/IMPAC|1MPAC/.test(k)) { if (out.impact == null && val >= 0.2 && val <= 3) out.impact = val; return; }
+        var k = fixTok(String(rawLabel || '').toUpperCase().replace(/[^A-Z0-9\u4e00-\u9fa5]/g, ''));
+        if (/SURV|SURU|存活|生存/.test(k)) { var sv = val > 1 ? val / 100 : val; if (out.surviving == null && sv >= 0.05 && sv <= 1) out.surviving = Math.round(sv * 1000) / 1000; return; }
+        if (/KAST|KA5T|不白给/.test(k)) { if (out.kast == null && val > 10 && val <= 100) out.kast = val; return; }
+        if (/IMPAC/.test(k)) { if (out.impact == null && val >= 0.2 && val <= 3) out.impact = val; return; }
         if (/KPR/.test(k)) { if (out.kpr == null && val >= 0.05 && val <= 2.5) out.kpr = val; return; }
         if (/MULTIK|MULTI/.test(k) || /多杀/.test(k)) { if (out.multi == null && val > 0.5 && val <= 40) out.multi = val; return; }
-        if (/ADR/.test(k)) { if (out.adr == null && val >= 5 && val <= 400) out.adr = val; return; }
+        if (/^A[OD][RB]/.test(k) || /ADR/.test(k)) { if (out.adr == null && val >= 5 && val <= 400) out.adr = val; return; }
         if (/RWS/.test(k)) { if (out.rws == null && val > 0 && val <= 100) out.rws = val; return; }
         if (/RAT/.test(k)) { var rr = val; if (rr > 5) rr = rr >= 50 ? rr / 100 : rr / 10; if (out.rating == null && rr >= 0.1 && rr <= 5) out.rating = Math.round(rr * 100) / 100; return; }
       }
+      // 1) 同行「标签 + 数字」成对（标签允许夹数字，如 SURV1V1NG / 1MPACT / A0R）
       [t, tl].forEach(function (tx) {
         String(tx || '').split(/\n/).forEach(function (ln) {
-          var re = /([A-Za-z\u4e00-\u9fa5][A-Za-z\u4e00-\u9fa5\/\.\-]{1,15})\s*[:：]?\s*(\d+(?:\.\d+)?)/g, m;
+          var re = /([A-Za-z0-9\u4e00-\u9fa5][A-Za-z0-9\u4e00-\u9fa5\/\.\-]{1,15})\s*[:：]?\s*(\d+(?:\.\d+)?)/g, m;
           while ((m = re.exec(ln))) {
-            if (/\d$/.test(m[1])) continue;
-            applyLabelVal(m[1], parseFloat(m[2]));
+            var lbl = m[1];
+            if (!/[A-Za-z\u4e00-\u9fa5]/.test(lbl)) continue;
+            if (/^\d/.test(lbl) && !/^1[A-Za-z]/.test(lbl)) continue;
+            applyLabelVal(lbl, parseFloat(m[2]));
           }
         });
       });
+      // 2) 跨行窗口：标签和数字被 OCR 拆到两行时，标签后 24 个非数字字符内出现的数字也算
+      var tz = String(t || '').replace(/\n+/g, ' ').replace(/\b[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*\b/g, fixTok);
+      function flat(labelSrc, ok, set) {
+        var m = new RegExp('(?:' + labelSrc + ')[^\\d]{0,24}?(\\d+(?:\\.\\d+)?)', 'i').exec(tz);
+        if (!m) return;
+        var v = parseFloat(m[1]);
+        if (isFinite(v) && ok(v)) set(v);
+      }
+      if (out.adr == null) flat('ADR|A[OD][RB]', function (v) { return v >= 5 && v <= 400; }, function (v) { out.adr = v; });
+      if (out.surviving == null) flat('SURV\\w*|存活率?|生存率?', function (v) { var s = v > 1 ? v / 100 : v; return s >= 0.05 && s <= 1; }, function (v) { out.surviving = v > 1 ? Math.round(v) / 100 : v; });
+      if (out.kast == null) flat('KAST|KA5T|不白给率?', function (v) { return v > 20 && v <= 100; }, function (v) { out.kast = v; });
+      if (out.kpr == null) flat('KPR', function (v) { return v >= 0.05 && v <= 2.5; }, function (v) { out.kpr = v; });
+      if (out.multi == null) flat('MULTI[\\s-]?KILL|多杀回合率?', function (v) { return v >= 0.5 && v <= 40; }, function (v) { out.multi = v; });
+      if (out.rating == null) flat('RATING', function (v) { return v >= 0.1 && v <= 5; }, function (v) { out.rating = Math.round(v * 100) / 100; });
     })();
 
     // ---------- 5E App 战绩页布局（“同水平均值”六格 + 下方数据格：值在标签上一行） ----------
@@ -1517,6 +1546,7 @@
       if (!getProfile(state.activeId)) state.activeId = allProfiles().length ? allProfiles()[0].id : null;
       closeAccountModal(); renderAll(); toast('账号已删除');
     });
+    $('btnAccWipe').addEventListener('click', wipeLocalAll);
     $('btnEditProf').addEventListener('click', function () { editProfile(state.activeId); });
     $('btnDelProf').addEventListener('click', function () { delProfile(state.activeId); });
     $('cmpSel').addEventListener('change', function () { state.compareId = this.value || null; saveLS(); renderAll(); });
@@ -1587,5 +1617,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile };
+  window.CSRadar = { AXES: AXES, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
 })();
