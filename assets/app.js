@@ -23,7 +23,10 @@
   var state = {
     server: [],      // 仓库里由 Actions 拉的 5E 档案
     demo: [],        // 示例档案（没有真实数据时展示）
-    local: [],       // 本机/导入的档案
+    local: [],       // 本机/导入的档案（登录后 = 我名下的云端档案 + 未上传成功的本机档案）
+    cloud: [],       // 登录后其他成员的云端档案（只读，共享榜单用）
+    token: null,     // 云端登录 token
+    account: null,   // 云端账号 {id, name, role, created}
     activeId: null,
     compareId: null,
     ocrWorker: null,
@@ -31,9 +34,9 @@
     ocrParsed: null,
     pendingExt: null, // OCR 识别出的扩展字段，保存档案时并入 ext
     mode: 'season',   // 'season' 单赛季 | 'year' 全年
-    photos: {},     // id -> dataURL（本机照片，不上传）
+    photos: {},     // id -> dataURL（本机照片；登录后同步到云端）
     photoHashes: [], // 已导入过的截图指纹（重复照片不重复计数）
-    accounts: [],   // 本机账号列表 {id, name, pass(hash), created}
+    accounts: [],   // 兼容旧字段（已改为云端账号，见 account）
     me: null,       // 当前登录的账号 id
     accTab: 'login',// 账号弹窗 tab：login | reg
     editingId: null, // 正在编辑的档案 id
@@ -55,7 +58,7 @@
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('on'); }, 2200);
   }
   function is2026(p) { if (!p) return false; var si = seasonInfo(p); return si.year === ONLY_YEAR; }
-  function allProfiles() { return state.server.concat(state.local, state.demo).filter(is2026); }
+  function allProfiles() { return state.server.concat(state.local, state.cloud || [], state.demo).filter(is2026); }
   function getProfile(id) { var a = allProfiles(); for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
   function score(axis, v) { if (v == null || !isFinite(v)) return null; return clamp01((v - axis.min) / (axis.max - axis.min)); }
   function axisOf(k) { for (var i = 0; i < AXES.length; i++) if (AXES[i].key === k) return AXES[i]; return null; }
@@ -78,60 +81,231 @@
     } catch (e) {}
   }
 
-  // ---------- 账号（只存在本机浏览器：昵称 + 口令，各自管理自己的档案） ----------
-  var ACC_KEY = 'csradar.accounts.v1', SESS_KEY = 'csradar.session.v1';
-  function hashPass(s) { var h = 5381; s = String(s || ''); for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); }
-  function loadAccounts() {
-    try { var d = JSON.parse(localStorage.getItem(ACC_KEY) || 'null'); if (d && Array.isArray(d.accounts)) state.accounts = d.accounts.filter(function (a) { return a && a.id && a.name; }); } catch (e) {}
-    try { var ss = localStorage.getItem(SESS_KEY); state.me = (ss && state.accounts.some(function (a) { return a.id === ss; })) ? ss : null; } catch (e) {}
+  // ---------- 云端后端（Supabase：昵称 + 口令账号 / 共享档案 / 头像照片） ----------
+  var CLOUD_URL = 'https://whwfzfavquzywviodtpt.supabase.co';
+  var CLOUD_KEY = 'sb_publishable_Icw86x0AfsF3R4D_gqgchA_CPh0auWG';
+  var CLOUD_TOKEN_KEY = 'csradar.token.v1';
+  function cloudRpc(fn, args) {
+    var opt = { method: 'POST', headers: { 'apikey': CLOUD_KEY, 'Authorization': 'Bearer ' + CLOUD_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) };
+    return fetch(CLOUD_URL + '/rest/v1/rpc/' + fn, opt).then(function (r) {
+      return r.text().then(function (t) {
+        var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) {}
+        if (!r.ok) {
+          var msg = (d && (d.message || d.msg || d.error_description || d.hint)) || ('请求失败 ' + r.status);
+          var err = new Error(msg); err.status = r.status; err.code = d && d.code; err.fn = fn;
+          throw err;
+        }
+        return d;
+      });
+    });
   }
-  function saveAccounts() { try { localStorage.setItem(ACC_KEY, JSON.stringify({ accounts: state.accounts })); } catch (e) {} }
-  function saveSession() { try { if (state.me) localStorage.setItem(SESS_KEY, state.me); else localStorage.removeItem(SESS_KEY); } catch (e) {} }
-  function meAccount() { for (var i = 0; i < state.accounts.length; i++) if (state.accounts[i].id === state.me) return state.accounts[i]; return null; }
-  function isMine(p) { return !!(p && p.local && p.owner && p.owner === state.me); }
+  function cloudErrText(err) {
+    var m = (err && err.message) || '网络错误';
+    if (err && (err.status === 404 || err.code === 'PGRST202' || /Could not find the function/i.test(m))) return '云端后端还没初始化（请站长先在 Supabase 跑一次初始化 SQL）';
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '连不上云端，检查一下网络';
+    return m;
+  }
+  function cloudOnline() { return !!(state.token && state.account && state.me); }
+  function isAdmin() { return !!(state.account && state.account.role === 'admin'); }
+  function meAccount() { return state.account; }
+  function loadCloudToken() { try { state.token = localStorage.getItem(CLOUD_TOKEN_KEY) || null; } catch (e) {} }
+  function saveCloudToken(t) { state.token = t || null; try { if (state.token) localStorage.setItem(CLOUD_TOKEN_KEY, state.token); else localStorage.removeItem(CLOUD_TOKEN_KEY); } catch (e) {} }
+  function isMine(p) {
+    if (!p || !p.local) return false;
+    if (p.cloudId) return !!(p.owner && p.owner === state.me);
+    return state.me ? p.owner === state.me : !p.owner;   // 游客本机档案：未登录时归自己
+  }
   function myProfiles() { return state.local.filter(isMine); }
+  function cloudSaveData(p) {
+    var o = {};
+    ['name', 'source', 'updated', 'matches', 'wins', 'winRate', 'raw', 'recent', 'note', 'elo', 'ext'].forEach(function (k) { if (p[k] !== undefined) o[k] = p[k]; });
+    return o;
+  }
+  function cloudRowToProfile(row, mine) {
+    if (!row || !row.data) return null;
+    var extra = { local: !!mine, cloud: true, cloudId: row.id, client_key: row.client_key || null, owner: row.owner_id, ownerName: row.owner_name || '', updated: row.updated_at || row.data.updated || '' };
+    if (!mine) extra.server = false;
+    return normalizeProfile(row.data, 'cld:' + row.id, extra);
+  }
+  function applyCloudRows(rows, failedLocals, idMap) {
+    var mine = [], other = [];
+    (rows || []).forEach(function (row) {
+      var pr = cloudRowToProfile(row, row.owner_id === state.me);
+      if (!pr) return;
+      if (pr.local) mine.push(pr); else other.push(pr);
+    });
+    idMap = idMap || {};
+    Object.keys(idMap).forEach(function (oldId) {
+      var nid = 'cld:' + idMap[oldId];
+      if (state.activeId === oldId) state.activeId = nid;
+      if (state.compareId === oldId) state.compareId = nid;
+      if (state.editingId === oldId) state.editingId = nid;
+      if (state.photos && state.photos[oldId]) { state.photos[nid] = state.photos[oldId]; delete state.photos[oldId]; }
+    });
+    state.local = mine.concat(failedLocals || []);
+    state.cloud = other;
+    saveLS(); savePhotos();
+  }
+  function applyCloudPhotos(pmap) {
+    pmap = pmap || {};
+    Object.keys(state.photos || {}).forEach(function (k) { if (k.indexOf('cld:') === 0) delete state.photos[k]; });
+    Object.keys(pmap).forEach(function (pid) { if (pmap[pid]) state.photos['cld:' + pid] = pmap[pid]; });
+    savePhotos();
+  }
+  // 把本机还没上云的档案（游客档案 / 旧数据 / 之前离线保存失败的）上传；同人同赛季同数据的直接合并
+  function cloudUploadPending(rows) {
+    var pend = state.local.filter(function (p) { return p && !p.cloudId && is2026(p) && p.raw; });
+    var res = { idMap: {}, failed: [] };
+    if (!pend.length || !state.token) return Promise.resolve(res);
+    var myRows = (rows || []).filter(function (r) { return r.owner_id === state.me; });
+    var chain = Promise.resolve();
+    pend.forEach(function (p) {
+      chain = chain.then(function () {
+        var sig = rawSig(p.raw), nk = String(p.name || '').trim().toLowerCase(), bk = seasonBucketOf(p).key;
+        for (var i = 0; i < myRows.length; i++) {
+          var q = myRows[i], qp = cloudRowToProfile(q, true);
+          if (qp && String(qp.name || '').trim().toLowerCase() === nk && seasonBucketOf(qp).key === bk && rawSig(qp.raw) === sig) {
+            res.idMap[p.id] = q.id;
+            return null;
+          }
+        }
+        return cloudRpc('csr_profile_save', { p_token: state.token, p_id: null, p_data: cloudSaveData(p), p_client_key: p.id }).then(function (r) {
+          if (!r || !r.id) throw new Error('云端保存失败');
+          res.idMap[p.id] = r.id;
+          myRows.push({ id: r.id, owner_id: state.me, data: cloudSaveData(p) });
+          var ph = state.photos && state.photos[p.id];
+          if (ph) return cloudRpc('csr_photo_set', { p_token: state.token, p_profile: r.id, p_data: ph }).catch(function () {});
+        }).catch(function (e) { res.failed.push({ p: p, err: e }); });
+      });
+    });
+    return chain.then(function () { return res; });
+  }
+  function cloudLoad() {
+    if (!state.token) return Promise.resolve();
+    return cloudRpc('csr_state', { p_token: state.token }).then(function (res) {
+      if (!res || !res.account) throw new Error('云端返回异常');
+      state.account = res.account; state.me = res.account.id;
+      return cloudUploadPending(res.profiles || []).then(function (up) {
+        return cloudRpc('csr_state', { p_token: state.token }).then(function (res2) {
+          applyCloudRows((res2 && res2.profiles) || [], up.failed.map(function (x) { return x.p; }), up.idMap);
+          if (up.failed.length) toast('有 ' + up.failed.length + ' 条本机档案上传失败，已保留在本机，稍后重试');
+        });
+      });
+    }).then(function () {
+      return cloudRpc('csr_photos', { p_token: state.token }).catch(function () { return {}; });
+    }).then(function (pmap) {
+      applyCloudPhotos(pmap);
+      renderAll();
+      if (!$('accModal').hidden) renderAccountModal();
+    }).catch(function (err) {
+      var msg = cloudErrText(err);
+      if (/登录已过期/.test(msg)) {
+        saveCloudToken(null); state.account = null; state.me = null; state.cloud = [];
+        toast('云端登录已过期，请重新登录');
+        renderAll();
+      } else if (/还没初始化/.test(msg)) {
+        console.warn('[cs-radar] cloud not ready:', msg);
+      } else {
+        toast('云端同步失败：' + msg);
+      }
+    });
+  }
+  // 立刻同步一次：上传本机未上云档案 → 重新拉全站状态
+  function cloudSyncNow() {
+    if (!cloudOnline()) return Promise.resolve();
+    return cloudRpc('csr_state', { p_token: state.token }).then(function (res) {
+      return cloudUploadPending((res && res.profiles) || []);
+    }).then(function (up) {
+      return cloudRpc('csr_state', { p_token: state.token }).then(function (res2) {
+        applyCloudRows((res2 && res2.profiles) || [], up.failed.map(function (x) { return x.p; }), up.idMap);
+        return cloudRpc('csr_photos', { p_token: state.token }).catch(function () { return {}; });
+      });
+    }).then(function (pmap) {
+      applyCloudPhotos(pmap);
+      renderAll(); if (!$('accModal').hidden) renderAccountModal();
+    }).catch(function (err) { toast('云端同步失败：' + cloudErrText(err)); });
+  }
+  function finishCloudLogin(res) {
+    if (!res || !res.token || !res.account) throw new Error('登录返回异常');
+    saveCloudToken(res.token); state.account = res.account; state.me = res.account.id;
+    return cloudLoad();
+  }
   function registerAcc(name, pass) {
     name = String(name || '').trim(); pass = String(pass || '');
-    if (name.length < 2) return '昵称至少 2 个字';
-    if (pass.length < 4) return '口令至少 4 位';
-    if (state.accounts.some(function (a) { return a.name.toLowerCase() === name.toLowerCase(); })) return '这个昵称已经被注册了，直接登录或换个昵称';
-    var id = 'acc:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    state.accounts.push({ id: id, name: name, pass: hashPass(pass), created: new Date().toISOString() });
-    if (state.accounts.length === 1) state.local.forEach(function (q) { if (q && !q.owner) q.owner = id; });   // 还没有主人的老档案归第一个注册的人
-    state.me = id; saveAccounts(); saveSession(); saveLS();
-    return '';
+    if (name.length < 2) return Promise.reject(new Error('昵称至少 2 个字'));
+    if (pass.length < 4) return Promise.reject(new Error('口令至少 4 位'));
+    return cloudRpc('csr_register', { p_name: name, p_pass: pass }).then(finishCloudLogin);
   }
   function loginAcc(name, pass) {
     name = String(name || '').trim();
-    var a = null;
-    for (var i = 0; i < state.accounts.length; i++) if (state.accounts[i].name.toLowerCase() === name.toLowerCase()) { a = state.accounts[i]; break; }
-    if (!a) return '没有这个昵称的账号，先点「注册」';
-    if (a.pass !== hashPass(pass)) return '口令不对';
-    state.me = a.id; saveSession();
-    return '';
+    if (!name || !pass) return Promise.reject(new Error('昵称和口令都要填'));
+    return cloudRpc('csr_login', { p_name: name, p_pass: pass }).then(finishCloudLogin);
   }
-  function logoutAcc() { state.me = null; saveSession(); }
+  function logoutAcc() {
+    if (state.token) { try { cloudRpc('csr_logout', { p_token: state.token }).catch(function () {}); } catch (e) {} }
+    saveCloudToken(null);
+    state.account = null; state.me = null; state.cloud = [];
+    state.local = state.local.filter(function (p) { return p && !p.cloudId; });
+    state.local.forEach(function (p) { if (p.owner) delete p.owner; });
+    Object.keys(state.photos || {}).forEach(function (k) { if (k.indexOf('cld:') === 0) delete state.photos[k]; });
+    saveLS(); savePhotos();
+  }
+  function cloudPersistProfile(p) {
+    if (!p || !cloudOnline() || !state.token) return Promise.resolve(true);
+    var req = p.cloudId
+      ? cloudRpc('csr_profile_save', { p_token: state.token, p_id: p.cloudId, p_data: cloudSaveData(p), p_client_key: p.client_key || null })
+      : cloudRpc('csr_profile_save', { p_token: state.token, p_id: null, p_data: cloudSaveData(p), p_client_key: p.id });
+    return req.then(function (r) {
+      if (!r || !r.id) throw new Error('云端保存失败');
+      if (!p.cloudId) {
+        var oldId = p.id, nid = 'cld:' + r.id;
+        p.cloudId = r.id; p.client_key = r.client_key || oldId; p.id = nid; p.owner = state.me; p.local = true; p.cloud = true;
+        if (r.updated_at) p.updated = r.updated_at;
+        if (state.activeId === oldId) state.activeId = nid;
+        if (state.compareId === oldId) state.compareId = nid;
+        if (state.editingId === oldId) state.editingId = nid;
+        if (state.photos && state.photos[oldId]) { state.photos[nid] = state.photos[oldId]; delete state.photos[oldId]; savePhotos(); }
+        saveLS(); renderAll();
+        var ph = state.photos && state.photos[nid];
+        if (ph) cloudRpc('csr_photo_set', { p_token: state.token, p_profile: r.id, p_data: ph }).catch(function () {});
+        if (!$('accModal').hidden) renderAccountModal();
+      }
+      return true;
+    }).catch(function (err) {
+      toast('云端保存失败：' + cloudErrText(err) + '（已先存本机，联网后会自动重传）');
+      return false;
+    });
+  }
   function wipeLocalAll() {
-    if (!window.confirm('确定清空这台设备上的全部数据吗？\n（账号 + 所有本机档案 + 照片，清完回到初始示例状态，找不回来）')) return;
-    state.local = []; state.accounts = []; state.me = null; state.photos = {}; state.photoHashes = [];
+    if (!window.confirm('确定清空这台设备上的本机缓存吗？\n（清掉登录状态、本机游客档案和照片缓存；已经同步到云端的档案不会被删除）')) return;
+    if (state.token) { try { cloudRpc('csr_logout', { p_token: state.token }).catch(function () {}); } catch (e) {} }
+    saveCloudToken(null);
+    state.local = []; state.cloud = []; state.account = null; state.me = null; state.photos = {}; state.photoHashes = [];
     state.activeId = null; state.compareId = null; state.editingId = null; state.pendingDraft = null;
-    state.boardSeason = null; state.search = ''; state.accTab = 'reg';
+    state.boardSeason = null; state.search = ''; state.accTab = 'login';
     if ($('profSearch')) $('profSearch').value = '';
-    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(ACC_KEY); localStorage.removeItem(SESS_KEY); localStorage.removeItem(PHOTO_KEY); localStorage.removeItem('csradar.photoHash.v1'); } catch (e) {}
+    try { localStorage.removeItem(LS_KEY); localStorage.removeItem('csradar.accounts.v1'); localStorage.removeItem('csradar.session.v1'); localStorage.removeItem(PHOTO_KEY); localStorage.removeItem('csradar.photoHash.v1'); } catch (e) {}
     closeAccountModal(); if (!$('modal').hidden) closeModal();
     renderAll();
-    toast('已清空本机数据，回到初始状态');
+    toast('已清空本机缓存，回到游客状态');
   }
   function delProfile(id) {
     var q = getProfile(id); if (!q) return;
-    if (!isMine(q)) { toast('只能删除自己账号下的档案'); return; }
+    var mine = isMine(q), adminDel = isAdmin() && q.cloud && q.owner !== state.me;
+    if (!mine && !adminDel) { toast('只能删除自己账号下的档案'); return; }
     if (!window.confirm('确定删除「' + q.name + '」这条档案吗？删了就找不回了')) return;
-    state.local = state.local.filter(function (x) { return x.id !== id; });
-    if (state.photos && state.photos[id]) { delete state.photos[id]; savePhotos(); }
-    if (state.activeId === id) state.activeId = state.local.length ? state.local[0].id : (state.server.length ? state.server[0].id : (state.demo.length ? state.demo[0].id : null));
-    if (state.compareId === id) state.compareId = null;
-    saveLS(); renderAll(); if (!$('accModal').hidden) renderAccountModal();
-    toast('已删除「' + q.name + '」');
+    function done() {
+      state.local = state.local.filter(function (x) { return x.id !== id; });
+      state.cloud = state.cloud.filter(function (x) { return x.id !== id; });
+      if (state.photos && state.photos[id]) { delete state.photos[id]; savePhotos(); }
+      if (state.activeId === id) { var rest = allProfiles(); state.activeId = rest.length ? rest[0].id : null; }
+      if (state.compareId === id) state.compareId = null;
+      saveLS(); renderAll(); if (!$('accModal').hidden) renderAccountModal();
+      toast('已删除「' + q.name + '」');
+    }
+    if (q.cloudId && cloudOnline()) {
+      cloudRpc('csr_profile_delete', { p_token: state.token, p_id: q.cloudId }).then(done).catch(function (err) { toast('云端删除失败：' + cloudErrText(err)); });
+    } else done();
   }
   function editProfile(id) {
     var q = getProfile(id); if (!q) return;
@@ -214,6 +388,7 @@
     }
     state.server = (state.server || []).filter(is2026);
     state.demo = (state.demo || []).filter(is2026);
+    state.cloud = (state.cloud || []).filter(is2026);
   }
 
   function loadRemote() {
@@ -247,7 +422,7 @@
   // ---------- 渲染：列表 ----------
   function renderList() {
     var box = $('profileList');
-    var all = state.server.concat(state.local, state.demo);
+    var all = state.server.concat(state.local, state.cloud || [], state.demo);
     var q = String(state.search || '').trim().toLowerCase();
     var list = !q ? all : all.filter(function (p) {
       var si = seasonInfo(p);
@@ -265,6 +440,7 @@
     }
     box.innerHTML = list.map(function (p) {
       var tag = p.demo ? '<span class="pi-tag tdemo">示例</span>' : (p.server ? '<span class="pi-tag t5e">5E</span>' : '<span class="pi-tag tw">' + esc(p.source) + '</span>');
+      if (p.cloud && p.owner && p.owner !== state.me && p.ownerName) tag += '<span class="pi-tag">' + esc(p.ownerName) + '</span>';
       var psi = seasonInfo(p);
       var stag = (psi.code || psi.year) ? '<span class="pi-tag tseason">' + esc((psi.code || '') + (psi.year && !psi.code ? psi.year : '')) + '</span>' : '';
       var initial = esc((p.name || '?').trim().charAt(0).toUpperCase());
@@ -311,8 +487,9 @@
     }
     $('pName').textContent = p.name;
     var mine = isMine(p);
+    var adminDel = isAdmin() && p.cloud && p.owner && p.owner !== state.me;
     if ($('btnEditProf')) $('btnEditProf').hidden = !mine;
-    if ($('btnDelProf')) $('btnDelProf').hidden = !mine;
+    if ($('btnDelProf')) $('btnDelProf').hidden = !(mine || adminDel);
     var b = $('pSource'); b.hidden = false;
     b.textContent = p.demo ? '示例数据' : (p.server ? '5E 自动' : p.source);
     b.className = 'badge' + (p.demo ? ' demo' : (p.server ? '' : ' tw'));
@@ -1166,6 +1343,7 @@
       if (r.demo) tags += '<span class="pi-tag tdemo">示例</span>';
       if (r.server) tags += '<span class="pi-tag t5e">5E</span>';
       if (!r.demo && !r.server) tags += '<span class="pi-tag tw">' + esc(r.rep.source || '本机') + '</span>';
+      if (r.rep && r.rep.cloud && r.rep.owner && r.rep.owner !== state.me && r.rep.ownerName) tags += '<span class="pi-tag">' + esc(r.rep.ownerName) + '</span>';
       var tierTxt = (r.rep && r.rep.elo && r.rep.elo.level) ? String(r.rep.elo.level) : ((r.rep && extOf(r.rep).grade) ? String(extOf(r.rep).grade) : '');
       if (tierTxt) tags += '<span class="pi-tag">段位 ' + esc(tierTxt) + '</span>';
       if (isAll) r.seasons.forEach(function (s) { tags += '<span class="pi-tag tseason">' + esc(s.label) + '</span>'; });
@@ -1342,7 +1520,10 @@
         x.drawImage(img, sx, sy, sw, sh, 0, 0, TW, TH);
         state.photos[p.id] = cv.toDataURL('image/jpeg', 0.86);
         savePhotos(); URL.revokeObjectURL(u);
-        renderDataCard(); toast('照片已换上（只存在本机）');
+        renderDataCard();
+        if (cloudOnline() && p.cloudId) {
+          cloudRpc('csr_photo_set', { p_token: state.token, p_profile: p.cloudId, p_data: state.photos[p.id] }).then(function () { toast('照片已换上（已同步云端）'); }, function (err) { toast('照片已换上，但云端同步失败：' + cloudErrText(err)); });
+        } else toast(cloudOnline() ? '照片已换上（保存档案后会一起上云）' : '照片已换上（只存在本机，登录后自动同步）');
       } catch (e) { toast('这张图处理失败，换一张试试'); }
     };
     img.onerror = function () { toast('图片打不开'); };
@@ -1365,15 +1546,15 @@
       Array.prototype.forEach.call(box.querySelectorAll('[data-acctab]'), function (t) { t.classList.toggle('on', t.getAttribute('data-acctab') === state.accTab); });
       $('btnAccSubmit').textContent = state.accTab === 'reg' ? '注册并登录' : '登录';
       $('accHint').textContent = state.accTab === 'reg'
-        ? '注册后你就是这个账号的主人：以后只能改 / 删自己名下的档案，别人的动不了。账号只存在当前浏览器里。'
-        : '登录后可以管理自己名下的档案；账号只存在当前浏览器里。';
+        ? '账号存在云端：手机、电脑登录同一个账号就能看到同一份档案、头像和共享榜单。第一个注册的账号是站长，能删任何人的档案；其他人只能改 / 删自己的。'
+        : '登录后管理自己名下的档案，榜单全站共享；没登录也能先记在本机（游客模式），登录后自动上传合并。';
       $('accErr').textContent = '';
       return;
     }
     $('accWho').textContent = a.name;
     $('accAv').textContent = (a.name || '?').trim().charAt(0).toUpperCase();
     var mine = myProfiles();
-    $('accMeta').textContent = '共 ' + mine.length + ' 条档案 · 注册于 ' + fmtDate(a.created);
+    $('accMeta').textContent = '共 ' + mine.length + ' 条档案 · ' + (a.role === 'admin' ? '站长 · ' : '') + '注册于 ' + fmtDate(a.created);
     $('accCount').textContent = mine.length ? mine.length + ' 条' : '';
     $('accList').innerHTML = mine.length ? mine.map(function (q) {
       var si = seasonInfo(q);
@@ -1393,7 +1574,7 @@
     });
   }
   function openAccountModal(tab) {
-    if (!state.me && !tab) tab = state.accounts.length ? 'login' : 'reg';
+    if (!state.me && !tab) tab = state.accTab || 'login';
     if (tab) state.accTab = tab;
     $('accModal').hidden = false; document.body.style.overflow = 'hidden';
     $('accName').value = ''; $('accPass').value = '';
@@ -1434,14 +1615,6 @@
     var name = $('fName').value.trim();
     if (!name && meAccount()) { name = meAccount().name; $('fName').value = name; }   // 截图里没昵称时用账号名
     if (!name) { toast('先填个昵称'); $('fName').focus(); return; }
-    if (!state.me) {
-      var draft = {};
-      ['fName', 'fSource', 'fAdr', 'fHs', 'fRating', 'fKd', 'fApr', 'fRws', 'fKpr', 'fSurv', 'fMulti', 'fMatches', 'fWin', 'fKast', 'fFkr', 'fLevel', 'fNote', 'fSeason'].forEach(function (id) { draft[id] = $(id).value; });
-      state.pendingDraft = { fields: draft, ext: state.pendingExt, editingId: state.editingId };
-      closeModal(); openAccountModal(state.accounts.length ? 'login' : 'reg');
-      toast('先登录 / 注册一个账号，数据帮你留着了');
-      return;
-    }
     var mMatches = num($('fMatches').value);
     var raw = {
       adr: num($('fAdr').value), rating: num($('fRating').value), rws: num($('fRws').value),
@@ -1484,14 +1657,15 @@
       editP.elo = lvInput ? { level: lvInput, value: null } : null;
       state.pendingExt = null; state.editingId = null; state.activeId = editP.id;
       saveLS(); closeModal(); renderAll();
-      toast('已保存「' + name + '」的修改');
+      if (editP.cloudId && cloudOnline()) cloudPersistProfile(editP);
+      toast('已保存「' + name + '」的修改' + (cloudOnline() && editP.cloudId ? '（已同步云端）' : '（存在本机）'));
       return;
     }
     var p = {
       id: 'loc:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       name: name, source: $('fSource').value, updated: new Date().toISOString(),
       matches: mMatches, winRate: num($('fWin').value),
-      raw: raw, recent: [], note: $('fNote').value.trim(), local: true, ext: ext, owner: state.me,
+      raw: raw, recent: [], note: $('fNote').value.trim(), local: true, ext: ext, owner: state.me || null,
       elo: lvInput ? { level: lvInput, value: null } : null
     };
     state.pendingExt = null;
@@ -1499,7 +1673,12 @@
     notePhotoHash(state.pendingPhotoHash); state.pendingPhotoHash = null;
     state.boardSeason = null;
     saveLS(); closeModal(); renderAll();
-    toast('已生成「' + name + '」的雷达（账号：' + (meAccount() ? meAccount().name : '') + '）');
+    if (cloudOnline()) {
+      toast('已生成「' + name + '」的雷达（账号：' + (meAccount() ? meAccount().name : '') + '）');
+      cloudPersistProfile(p);
+    } else {
+      toast('已生成「' + name + '」的雷达（已存本机 · 游客模式，登录后自动上云）');
+    }
   }
 
   // ---------- OCR ----------
@@ -1979,7 +2158,7 @@
   }
   function isDupProfile(p) {
     var nk = String(p.name || '').trim().toLowerCase(), bk = seasonBucketOf(p).key, sg = rawSig(p.raw);
-    return state.local.concat(state.server, state.demo).some(function (q) {
+    return state.local.concat(state.cloud || [], state.server, state.demo).some(function (q) {
       if (!q) return false;
       return String(q.name || '').trim().toLowerCase() === nk && seasonBucketOf(q).key === bk && rawSig(q.raw) === sg;
     });
@@ -1988,7 +2167,7 @@
     if (state.ocrBusy || !files || !files.length) return;
     if (!state.me) {
       toast('批量导入前先登录 / 注册账号（右上角账号）');
-      closeModal(); openAccountModal(state.accounts.length ? 'login' : 'reg');
+      closeModal(); openAccountModal('login');
       return;
     }
     state.ocrBusy = true;
@@ -2051,6 +2230,7 @@
     chain.then(function () {
       if (lastSavedId) { state.activeId = lastSavedId; state.compareId = null; state.boardSeason = null; }
       saveLS(); renderAll();
+      if (cloudOnline()) cloudSyncNow();
       $('ocrStatus').textContent = '批量完成：保存 ' + saved + ' 条 · 重复跳过 ' + dup + ' 张 · 失败 ' + fail + ' 张';
       $('ocrText').textContent = lines.join('\n');
       toast('批量完成：保存 ' + saved + ' 条，重复跳过 ' + dup + ' 张' + (fail ? '，失败 ' + fail + ' 张' : ''));
@@ -2074,18 +2254,18 @@
   }
   function importJsonString(str) {
     try {
-      if (!state.me) { closeModal(); openAccountModal(state.accounts.length ? 'login' : 'reg'); throw new Error('先登录 / 注册账号，再导入'); }
       var o = JSON.parse(str);
       if (!o || typeof o !== 'object' || !o.name) throw new Error('缺少 name');
       var p = normalizeProfile(o, 'loc:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), { local: true });
-      p.owner = state.me;
+      p.owner = state.me || null;
       var valid = AXES.filter(function (a) { return p.raw[a.key] != null; }).length;
       if (valid < 3) throw new Error('六维不足 3 项');
       if (!is2026(p)) throw new Error('只接受 2026 赛季的档案（赛季写成 2026 S1–S5）');
       p.updated = new Date().toISOString();
       state.local.push(p); state.activeId = p.id; state.compareId = null;
       saveLS(); closeModal(); renderAll();
-      toast('已导入「' + p.name + '」');
+      toast('已导入「' + p.name + '」' + (cloudOnline() ? '' : '（已存本机 · 登录后自动上云）'));
+      if (cloudOnline()) cloudPersistProfile(p);
     } catch (e) { toast('JSON 不对：' + (e.message || e)); }
   }
 
@@ -2105,54 +2285,69 @@
     });
     function accSubmit() {
       var nm = $('accName').value.trim(), ps = $('accPass').value;
-      var err = state.accTab === 'reg' ? registerAcc(nm, ps) : loginAcc(nm, ps);
-      $('accErr').textContent = err || '';
-      if (err) return;
       var wasReg = state.accTab === 'reg';
-      closeAccountModal(); renderAll();
-      toast(wasReg ? ('注册成功，欢迎 ' + nm) : ('已登录：' + nm));
-      // 如果之前是点了保存被拦下来登录的，把表单草稿还回去
-      if (state.pendingDraft) {
-        var dr = state.pendingDraft; state.pendingDraft = null;
-        openModal('manual');
-        Object.keys(dr.fields || {}).forEach(function (id) { if ($(id)) $(id).value = dr.fields[id]; });
-        state.pendingExt = dr.ext || null;
-        state.editingId = dr.editingId || null;
-        if (state.editingId) { var ep = getProfile(state.editingId); if (ep) { $('modalTitle').textContent = '编辑档案 · ' + ep.name; $('btnFormSave').textContent = '保存修改'; } }
-        toast('账号好了，核对下数据再点保存');
-      }
+      var btn = $('btnAccSubmit'); if (btn.disabled) return;
+      $('accErr').textContent = ''; btn.disabled = true; btn.textContent = '请稍候…';
+      var req;
+      try { req = wasReg ? registerAcc(nm, ps) : loginAcc(nm, ps); } catch (e) { req = Promise.reject(e); }
+      req.then(function () {
+        btn.disabled = false; btn.textContent = wasReg ? '注册并登录' : '登录';
+        closeAccountModal(); renderAll();
+        toast(wasReg ? ('注册成功，欢迎 ' + nm) : ('已登录：' + nm));
+        // 如果之前是点了保存被拦下来登录的，把表单草稿还回去
+        if (state.pendingDraft) {
+          var dr = state.pendingDraft; state.pendingDraft = null;
+          openModal('manual');
+          Object.keys(dr.fields || {}).forEach(function (id) { if ($(id)) $(id).value = dr.fields[id]; });
+          state.pendingExt = dr.ext || null;
+          state.editingId = dr.editingId || null;
+          if (state.editingId) { var ep = getProfile(state.editingId); if (ep) { $('modalTitle').textContent = '编辑档案 · ' + ep.name; $('btnFormSave').textContent = '保存修改'; } }
+          toast('账号好了，核对下数据再点保存');
+        }
+      }).catch(function (err) {
+        btn.disabled = false; btn.textContent = wasReg ? '注册并登录' : '登录';
+        $('accErr').textContent = cloudErrText(err);
+      });
     }
     $('btnAccSubmit').addEventListener('click', accSubmit);
     $('accPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') accSubmit(); });
-    $('btnAccLogout').addEventListener('click', function () { logoutAcc(); state.accTab = state.accounts.length ? 'login' : 'reg'; renderAll(); renderAccountModal(); toast('已退出登录'); });
+    $('btnAccLogout').addEventListener('click', function () { logoutAcc(); state.accTab = 'login'; renderAll(); renderAccountModal(); toast('已退出登录（档案在云端，重新登录就回来）'); });
     $('btnAccRename').addEventListener('click', function () {
       var a = meAccount(); if (!a) return;
       var nm = (window.prompt('新的昵称（2~16 字）', a.name) || '').trim();
-      if (!nm) return;
+      if (!nm || nm === a.name) return;
       if (nm.length < 2) { toast('昵称至少 2 个字'); return; }
-      if (state.accounts.some(function (x) { return x.id !== a.id && x.name.toLowerCase() === nm.toLowerCase(); })) { toast('这个昵称别的账号在用'); return; }
-      var old = a.name; a.name = nm;
-      state.local.forEach(function (q) { if (q.owner === a.id && q.name === old) q.name = nm; });
-      saveAccounts(); saveLS(); renderAll(); renderAccountModal(); toast('昵称已改为 ' + nm);
+      cloudRpc('csr_rename', { p_token: state.token, p_name: nm }).then(function (res) {
+        var old = a.name;
+        if (res && res.account) state.account = res.account;
+        state.me = state.account.id;
+        state.local.forEach(function (q) { if (q.owner === state.me && q.name === old) q.name = nm; });
+        state.cloud.forEach(function (q) { if (q.ownerName === old) q.ownerName = nm; });
+        saveLS(); renderAll(); renderAccountModal(); toast('昵称已改为 ' + nm);
+      }).catch(function (err) { toast(cloudErrText(err)); });
     });
     $('btnAccPwd').addEventListener('click', function () {
       var a = meAccount(); if (!a) return;
       var np = window.prompt('新的口令（至少 4 位）', '');
       if (np == null) return;
       if (String(np).length < 4) { toast('口令至少 4 位'); return; }
-      a.pass = hashPass(np); saveAccounts(); toast('口令已修改');
+      cloudRpc('csr_change_pass', { p_token: state.token, p_new: String(np) }).then(function () { toast('口令已修改'); }, function (err) { toast(cloudErrText(err)); });
     });
     $('btnAccDel').addEventListener('click', function () {
       var a = meAccount(); if (!a) return;
-      var n = myProfiles().length;
-      if (!window.confirm('删除账号「' + a.name + '」会同时删除它名下的 ' + n + ' 条档案，确定吗？')) return;
-      state.local.forEach(function (q) { if (q.owner === a.id && state.photos && state.photos[q.id]) delete state.photos[q.id]; });
-      state.local = state.local.filter(function (q) { return q.owner !== a.id; });
-      state.accounts = state.accounts.filter(function (x) { return x.id !== a.id; });
-      state.me = null; state.accTab = state.accounts.length ? 'login' : 'reg';
-      saveAccounts(); saveSession(); savePhotos(); saveLS();
-      if (!getProfile(state.activeId)) state.activeId = allProfiles().length ? allProfiles()[0].id : null;
-      closeAccountModal(); renderAll(); toast('账号已删除');
+      var n = myProfiles().filter(function (q) { return q.cloudId; }).length;
+      if (!window.confirm('删除账号「' + a.name + '」会同时删除它名下的 ' + n + ' 条云端档案（含照片），确定吗？')) return;
+      cloudRpc('csr_delete_account', { p_token: state.token }).then(function () {
+        var uid = state.me;
+        state.local.forEach(function (q) { if (q.owner === uid && state.photos && state.photos[q.id]) delete state.photos[q.id]; });
+        state.local = state.local.filter(function (q) { return q.owner !== uid; });
+        state.cloud.forEach(function (q) { if (q.owner === uid && state.photos && state.photos[q.id]) delete state.photos[q.id]; });
+        state.cloud = state.cloud.filter(function (q) { return q.owner !== uid; });
+        saveCloudToken(null); state.account = null; state.me = null; state.accTab = 'reg';
+        savePhotos(); saveLS();
+        if (!getProfile(state.activeId)) state.activeId = allProfiles().length ? allProfiles()[0].id : null;
+        closeAccountModal(); renderAll(); toast('账号已删除');
+      }).catch(function (err) { toast(cloudErrText(err)); });
     });
     $('btnAccWipe').addEventListener('click', wipeLocalAll);
     $('btnEditProf').addEventListener('click', function () { editProfile(state.activeId); });
@@ -2235,12 +2430,14 @@
     bind();
     renderBench();
     loadLS();
-    loadAccounts();
+    loadCloudToken();
+    if (!state.token) state.local = state.local.filter(function (p) { return p && !p.cloudId; });
     loadPhotos();
     purgeNon2026();
     loadRemote().then(function () {
       purgeNon2026();
       renderAll();
+      if (state.token) cloudLoad();
       // 首次没有数据时自动打开导入弹窗？不打扰，保持安静
     });
   }
@@ -2248,5 +2445,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // 暴露给测试
-  window.CSRadar = { AXES: AXES, hltvRatingOf: hltvRatingOf, ratingPartsOf: ratingPartsOf, tierOfLevel: tierOfLevel, tierOfProfile: tierOfProfile, purgeNon2026: purgeNon2026, is2026: is2026, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, boardRowsOf: boardRowsOf, allBoardRows: allBoardRows, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
+  window.CSRadar = { cloudRpc: cloudRpc, cloudLoad: cloudLoad, cloudSyncNow: cloudSyncNow, cloudOnline: cloudOnline, isAdmin: isAdmin, AXES: AXES, hltvRatingOf: hltvRatingOf, ratingPartsOf: ratingPartsOf, tierOfLevel: tierOfLevel, tierOfProfile: tierOfProfile, purgeNon2026: purgeNon2026, is2026: is2026, parseOcr: parseOcr, state: state, score: score, buildDataCardSvg: buildDataCardSvg, buildAnnualCardSvg: buildAnnualCardSvg, parseSeason: parseSeason, seasonInfo: seasonInfo, annualOf: annualOf, multiFromExt: multiFromExt, boardOf: boardOf, boardRowsOf: boardRowsOf, allBoardRows: allBoardRows, compositeOf: compositeOf, meAccount: meAccount, isMine: isMine, registerAcc: registerAcc, loginAcc: loginAcc, logoutAcc: logoutAcc, delProfile: delProfile, editProfile: editProfile, wipeLocalAll: wipeLocalAll };
 })();
