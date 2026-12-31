@@ -1,2 +1,2 @@
-# CS 雷达 v30 段位识别加强：OCR 截图新增三种读法——① 带「段位 / 等级 / 优先排位 / 排位 / 天梯 + 段位」标签的（A+、B++、S 等）；② 段位徽章单独占一行（只有「A+」「S」「S 23星」）；③ 只给天梯分（「天梯 2450」「优先排位分 1680」）按赛季官方区间换算档位；另附 supabase/wipe_all_data.sql（清空全部云端档案+头像，保留账号）；资源版本 v=30；不含 .github / _ingest
-https://aka.doubaocdn.com/s/4yQo23Oyri => @tar
+# CS 雷达 v31 视觉统一：圆角收敛为 10/12/999 三档；卡片去掉大阴影改 1px 细线分层；标题/正文/注释字阶收敛；榜单指标 tab 选中态去金色改中性；dim 灰度提亮到可读；六维小卡标题单行显示；资源版本 style.css?v=31；不含 .github / _ingest
+https://aka.doubaocdn.com/s/Q2TeXUOdyk => @tar
